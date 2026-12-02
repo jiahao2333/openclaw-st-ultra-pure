@@ -1,0 +1,115 @@
+# 🎀 openclaw-st-ultra-pure
+
+[English](./README.md) | **简体中文** | [日本語](./README.ja.md)
+
+**专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
+
+[![Version](https://img.shields.io/badge/Version-v1.0.0-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
+
+---
+
+## 为什么需要这个项目？
+
+OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`openclaw models auth login --provider google`），无需额外 API 费用即可白嫖订阅计划内的 **4 个独立每日额度池**（`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-3.5-flash-lite`，均支持 `1M` 上下文与 `65K` 最大输出），并且 Gateway 自带了 `/v1/chat/completions` OpenAI 兼容反代接口。
+
+但如果您直接拿默认安装的 OpenClaw 接 **SillyTavern（酒馆）** 玩角色扮演（RP），会踩中 **4 个极隐蔽的底层大坑**：
+
+1. **高达 ~14,000–16,000 Tokens 的内置底座膨胀**：默认状态下，还没发第一句话就会被塞入数十个内置工具定义（10,000+ tokens）以及约 7,600 字符无法用常规开关关闭的固定底座（`You are a personal assistant...`、`Execution Bias`、`Care`、`Workspace`、`Runtime`、`### Message Context`、`Model:`）；而旧版 `systemPromptOverride` 已被官方废弃（写入配置会被 `openclaw doctor` 拦截报错）。
+2. **隐藏的 `toolSearch` 元工具泄漏（约 2,500+ 字符）**：即便配置了 `tools.deny: ["*"]`，OpenClaw `2026.12+` 默认仍会偷偷注入 `dispatch_action`、`tool_describe`、`tool_search` 三个检索工具，白白消耗配额并干扰文风。
+3. **`contents[0]` 隐藏的 `⟦openclaw:ctx⟧` 时间戳块**：OpenClaw 默认会在每轮用户消息前偷偷塞入一条包含当前真实系统日期与时间的 `Conversation info: ⟦openclaw:ctx⟧` JSON `user` 消息——不仅浪费 tokens，更会导致古风、奇幻、架空世界观角色卡瞬间发生“现代日期穿帮”。
+4. **多轮上下文被压扁成单条纯文本**：`/v1/chat/completions` 默认会把酒馆精心编排的多轮 `[user, assistant, ...]` 压扁拼成单条 `[Chat messages since your last reply - for context]` 字符串，丢失 Gemini 原生多轮角色边界。
+
+**`openclaw-st-ultra-pure`** 通过官方合规的双钩子本地插件彻底攻克以上全部痛点（100% 通过 `openclaw config validate` 与 `openclaw doctor` 体检），并附带了**支持中 / 英 / 日三语的一键绿色便携部署向导**，免去一切手动踩坑重复造轮子！
+
+---
+
+## 核心技术特性（真正的 0 字节底座残留）
+
+1. **第一阶段（`before_prompt_build` + 关闭 `toolSearch`/`codeMode`）**：在提示词编译前剪除 100% 内置工具与检索元工具，抓包实测 `hasTools: false`（0 工具残留）。
+2. **第二阶段（`before_model_request` 终末请求重写）**：在发往 Google AI Ultra（`google-generative-ai` REST 传输层）前的最后一刻精准净化：
+   - **0 字节底座直通**：仅将 `## Conversation Context` 中属于酒馆自身的 `system` / `developer` 提示词（角色卡、世界书、破限预设）无损提取进 `systemInstruction.parts`，将 7,600+ 字符的 OpenClaw 框架底座 100% 剥离清零（当酒馆未发 `system` 消息时直接删除该字段，做到真正的 **0 字节绝对透明直通**）。
+   - **彻底铲除 `⟦openclaw:ctx⟧` 时间戳块**：自动识别并清除所有隐藏元数据 `user` 块与时间戳前缀，杜绝古风/奇幻卡时代穿帮。
+   - **原生多轮对话自动展开**：将压扁的 `User: / Assistant:` 历史重新拆解还原为严格交替的 Gemini 原生 `{ role: "user" | "model", parts }` 多轮数组，并完美兼容酒馆以 `assistant` 开场白起手的首轮对齐规则与多模态图片上传。
+
+---
+
+## 三步极速上手（方式 A：推荐小白朋友一键绿色部署）
+
+电脑没装过 Node.js 或装的是旧版本？**完全没关系！** 若检测到本机没有 Node.js `>= 24.16.0`，引导脚本会自动下载绿色便携版 `Node v24.23.0` 到当前目录的 `./runtime/node` 中，**100% 不污染系统环境**！
+
+### 第 1 步：运行一键部署向导
+
+- **Windows 用户**：解压或克隆本仓库后，直接双击运行 **`setup.cmd`**
+- **macOS / Linux 用户**：
+  ```bash
+  chmod +x setup.sh && ./setup.sh
+  ```
+
+向导会自动探测您电脑上正在运行的本地代理端口（如 Clash `7890`、v2rayN `10808` 等；海外直连用户直接输 `none` 即可），自动将最新版 `openclaw` 绿色安装至 `./app`，并根据您当前的文件夹位置动态生成 `./state/openclaw.json` 与 4 个一键启动脚本。
+
+### 第 2 步：登录绑定 Google AI Ultra 账号
+
+- **Windows 用户**：双击运行 **`1_Login_Google_Ultra.cmd`**
+- **macOS / Linux 用户**：运行 **`./1_login_google_ultra.sh`**
+
+在自动弹出的浏览器窗口中登录您订阅了 **Google AI Ultra** 的 Google 账号并点击授权即可。
+> 💡 **多号党叠加技巧**：如果您手头有多个 Google AI Ultra 订阅号，只需再次双击运行第 `1` 个脚本登录新号即可！OpenClaw 会按邮箱自动保存多个授权 Profile。*(注：Google OAuth 令牌绑定本机硬件 DPoP 密钥，请勿将 `./state` 目录直接拷给其他电脑，每台电脑各自登录一次即可。)*
+
+### 第 3 步：启动反代网关并在酒馆连接
+
+1. 启动网关（**Windows**：双击 **`2_Start_ST_Gateway.cmd`** | **macOS/Linux**：运行 **`./2_start_st_gateway.sh`**）。平时不玩酒馆时**直接点击右上角 `×` 关掉窗口即可彻底退出**，绝无任何后台常驻进程！
+2. 打开 **SillyTavern（酒馆）** 顶部的 **插头图标（API 连接）**，填写：
+   - **API 类型 (API)**：`Chat Completion`（聊天补全）
+   - **聊天补全源 (Source)**：`Custom (OpenAI-compatible)`（自定义 OpenAI 兼容）
+   - **自定义端点 (Base URL)**：`http://127.0.0.1:18789/v1`
+   - **自定义 API 密钥 (API Key)**：`st-openclaw-local`（或您在向导中自定义的密钥）
+3. 点击 **Connect（连接）**，直接在 **模型（Available Models）下拉菜单** 点选下方任意预置档位即可秒切模型与思考强度！
+
+---
+
+## 酒馆下拉菜单预置模型与思考档位速查表
+
+Google AI Ultra 计划内包含 **4 个独立每日额度池**（每日太平洋时间午夜重置，彼此额度互不挤占）：
+
+| 独立额度池 | 酒馆下拉框模型 ID | 底层真实模型 | 思考强度 | 推荐用途 |
+| :--- | :--- | :--- | :--- | :--- |
+| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-high` | `google/gemini-4-carbon` | `high` | 深度长文剧情推演 / 复杂逻辑 RP |
+| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-medium` | `google/gemini-4-carbon` | `medium` | **主力甜点档**：文笔跑分与响应速度最佳平衡 |
+| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-adaptive` | `google/gemini-4-carbon` | `adaptive` | 动态自适应思考预算 |
+| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-low` | `google/gemini-4-carbon` | `low` | 轻快日常闲聊 |
+| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-off` | `google/gemini-4-carbon` | `off` | 关闭思考 / 配合预设自卡 CoT |
+| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-high` | `google/gemini-4-hydrogen` | `high` | 第二独立旗舰池（深度思考） |
+| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-medium` | `google/gemini-4-hydrogen` | `medium` | 第二独立旗舰池（均衡档） |
+| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-low` | `google/gemini-4-hydrogen` | `low` | 第二独立旗舰池（轻快档） |
+| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-off` | `google/gemini-4-hydrogen` | `off` | 第二独立旗舰池（关闭思考） |
+| **池 3 · Neon** | `openclaw/st-gemini-4-neon-high` | `google/gemini-4-neon` | `high` | 第三独立旗舰池（高表现力） |
+| **池 3 · Neon** | `openclaw/st-gemini-4-neon-medium` | `google/gemini-4-neon` | `medium` | 第三独立旗舰池（均衡档） |
+| **池 3 · Neon** | `openclaw/st-gemini-4-neon-low` | `google/gemini-4-neon` | `low` | 第三独立旗舰池（轻快档） |
+| **池 3 · Neon** | `openclaw/st-gemini-4-neon-off` | `google/gemini-4-neon` | `off` | 第三独立旗舰池（关闭思考） |
+| **池 4 · Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-medium` | `google/gemini-3.5-flash-lite` | `medium` | 记忆总结 / 自动填表插件 / 小手机省流池 |
+| **池 4 · Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-off` | `google/gemini-3.5-flash-lite` | `off` | 毫秒级瞬回辅助任务 |
+
+---
+
+## 方式 B：已有全局 OpenClaw 用户手动安装插件
+
+如果您电脑上已经安装了全局 `openclaw`：
+
+1. 将本仓库中的 `./plugins/st-ultra-pure` 文件夹复制到任意固定目录。
+2. 参考 [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 将插件配置与 `st-*` 模型条目合并进您的 `openclaw.json`（将 `plugins.load.paths` 改为您实际存放 `st-ultra-pure` 的绝对路径）。
+3. 执行 `openclaw config validate` 校验无误后重启 Gateway 即可生效。
+
+---
+
+## 运行单元测试
+
+```bash
+npm test
+```
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源发布。

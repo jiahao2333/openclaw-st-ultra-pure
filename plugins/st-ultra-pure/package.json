@@ -1,0 +1,12 @@
+{
+  "name": "st-ultra-pure",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Zero-overhead SillyTavern passthrough plugin for OpenClaw Gateway (Google AI Ultra Plan)",
+  "openclaw": {
+    "extensions": [
+      "./index.mjs"
+    ]
+  }
+}

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PORTABLE_NODE_DIR="$REPO_ROOT/runtime/node"
+PORTABLE_NODE_BIN="$PORTABLE_NODE_DIR/bin/node"
+TARGET_NODE_VER="v24.23.0"
+
+is_node_compatible() {
+  local bin="$1"
+  if [[ ! -x "$bin" ]]; then return 1; fi
+  local ver
+  ver="$("$bin" -v 2>/dev/null || true)"
+  if [[ "$ver" =~ ^v([0-9]+)\.([0-9]+)\. ]]; then
+    local maj="${BASH_REMATCH[1]}"
+    local min="${BASH_REMATCH[2]}"
+    if (( (maj == 24 && min >= 16) || maj >= 26 )); then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+SELECTED_NODE=""
+if is_node_compatible "$PORTABLE_NODE_BIN"; then
+  SELECTED_NODE="$PORTABLE_NODE_BIN"
+elif command -v node >/dev/null 2>&1 && is_node_compatible "$(command -v node)"; then
+  SELECTED_NODE="$(command -v node)"
+fi
+
+if [[ -z "$SELECTED_NODE" ]]; then
+  OS_RAW="$(uname -s)"
+  ARCH_RAW="$(uname -m)"
+  case "$OS_RAW" in
+    Darwin) OS_TAG="darwin" ;;
+    Linux)  OS_TAG="linux" ;;
+    *) echo "[Bootstrap] Unsupported OS: $OS_RAW. Please install Node.js >= 24.16.0 manually."; exit 1 ;;
+  esac
+  case "$ARCH_RAW" in
+    x86_64|amd64) ARCH_TAG="x64" ;;
+    arm64|aarch64) ARCH_TAG="arm64" ;;
+    *) echo "[Bootstrap] Unsupported arch: $ARCH_RAW. Please install Node.js >= 24.16.0 manually."; exit 1 ;;
+  esac
+
+  ARCHIVE_NAME="node-${TARGET_NODE_VER}-${OS_TAG}-${ARCH_TAG}.tar.gz"
+  DOWNLOAD_URL="https://nodejs.org/dist/${TARGET_NODE_VER}/${ARCHIVE_NAME}"
+  mkdir -p "$REPO_ROOT/runtime"
+  echo "[Bootstrap] OpenClaw requires Node.js >= 24.16.0."
+  echo "[Bootstrap] Downloading portable Node.js ${TARGET_NODE_VER} (${OS_TAG}-${ARCH_TAG}) into ./runtime/node ..."
+  curl -fL --retry 3 -o "$REPO_ROOT/runtime/$ARCHIVE_NAME" "$DOWNLOAD_URL"
+  rm -rf "$PORTABLE_NODE_DIR" "$REPO_ROOT/runtime/_extract_tmp"
+  mkdir -p "$REPO_ROOT/runtime/_extract_tmp"
+  tar -xzf "$REPO_ROOT/runtime/$ARCHIVE_NAME" -C "$REPO_ROOT/runtime/_extract_tmp"
+  mv "$REPO_ROOT/runtime/_extract_tmp/node-${TARGET_NODE_VER}-${OS_TAG}-${ARCH_TAG}" "$PORTABLE_NODE_DIR"
+  rm -rf "$REPO_ROOT/runtime/_extract_tmp" "$REPO_ROOT/runtime/$ARCHIVE_NAME"
+  SELECTED_NODE="$PORTABLE_NODE_BIN"
+  echo "[Bootstrap] Portable Node.js ready: $("$SELECTED_NODE" -v)"
+fi
+
+export PATH="$(dirname "$SELECTED_NODE"):$PATH"
+exec "$SELECTED_NODE" "$REPO_ROOT/scripts/setup.mjs" "$@"

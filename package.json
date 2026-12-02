@@ -1,0 +1,28 @@
+{
+  "name": "openclaw-st-ultra-pure",
+  "version": "1.0.0",
+  "description": "Zero-overhead SillyTavern (OpenAI-compatible) passthrough plugin & one-click portable gateway kit for OpenClaw (Google AI Ultra Plan)",
+  "type": "module",
+  "license": "MIT",
+  "author": "ZiyuanLingo Studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ziyuanlingo/openclaw-st-ultra-pure.git"
+  },
+  "keywords": [
+    "openclaw",
+    "sillytavern",
+    "google-ai-ultra",
+    "gemini",
+    "roleplay",
+    "reverse-proxy",
+    "zero-overhead"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "setup": "node ./scripts/setup.mjs",
+    "test": "node --test ./test/st-ultra-pure.test.mjs"
+  }
+}

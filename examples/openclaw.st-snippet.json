@@ -1,0 +1,209 @@
+{
+  "gateway": {
+    "mode": "local",
+    "resources": {
+      "profile": "lean"
+    },
+    "port": 18789,
+    "bind": "loopback",
+    "auth": {
+      "mode": "token",
+      "token": "st-openclaw-local"
+    },
+    "uploads": {
+      "enabled": true
+    },
+    "http": {
+      "endpoints": {
+        "chatCompletions": {
+          "enabled": true
+        }
+      }
+    }
+  },
+  "memory": {
+    "citations": "off",
+    "search": {
+      "enabled": false,
+      "rememberAcrossConversations": false,
+      "provider": "none"
+    }
+  },
+  "tools": {
+    "deny": [
+      "*"
+    ],
+    "toolSearch": false,
+    "codeMode": false,
+    "swarm": false,
+    "updatePlan": false
+  },
+  "agents": {
+    "ownership": "explicit",
+    "defaults": {
+      "systemAgent": {
+        "agentId": "main"
+      },
+      "skipBootstrap": true,
+      "skipOptionalBootstrapFiles": [
+        "SOUL.md",
+        "USER.md",
+        "HEARTBEAT.md",
+        "IDENTITY.md"
+      ],
+      "contextInjection": "never",
+      "startupContext": {
+        "enabled": false
+      },
+      "skills": [],
+      "compaction": {
+        "enabled": false
+      },
+      "model": {
+        "primary": "google/gemini-4-carbon"
+      },
+      "thinkingDefault": "medium",
+      "reasoningDefault": "off",
+      "verboseDefault": "off"
+    },
+    "entries": {
+      "main": {
+        "name": "OpenClaw Control UI Main",
+        "model": "google/gemini-4-carbon",
+        "thinkingDefault": "medium"
+      },
+      "st-gemini-4-carbon-high": {
+        "name": "SillyTavern · Gemini 4 Carbon (High)",
+        "model": "google/gemini-4-carbon",
+        "thinkingDefault": "high",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-carbon-medium": {
+        "name": "SillyTavern · Gemini 4 Carbon (Medium)",
+        "model": "google/gemini-4-carbon",
+        "thinkingDefault": "medium",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-carbon-adaptive": {
+        "name": "SillyTavern · Gemini 4 Carbon (Adaptive)",
+        "model": "google/gemini-4-carbon",
+        "thinkingDefault": "adaptive",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-carbon-low": {
+        "name": "SillyTavern · Gemini 4 Carbon (Low)",
+        "model": "google/gemini-4-carbon",
+        "thinkingDefault": "low",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-carbon-off": {
+        "name": "SillyTavern · Gemini 4 Carbon (Off)",
+        "model": "google/gemini-4-carbon",
+        "thinkingDefault": "off",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-hydrogen-high": {
+        "name": "SillyTavern · Gemini 4 Hydrogen (High)",
+        "model": "google/gemini-4-hydrogen",
+        "thinkingDefault": "high",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-hydrogen-medium": {
+        "name": "SillyTavern · Gemini 4 Hydrogen (Medium)",
+        "model": "google/gemini-4-hydrogen",
+        "thinkingDefault": "medium",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-hydrogen-low": {
+        "name": "SillyTavern · Gemini 4 Hydrogen (Low)",
+        "model": "google/gemini-4-hydrogen",
+        "thinkingDefault": "low",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-hydrogen-off": {
+        "name": "SillyTavern · Gemini 4 Hydrogen (Off)",
+        "model": "google/gemini-4-hydrogen",
+        "thinkingDefault": "off",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-neon-high": {
+        "name": "SillyTavern · Gemini 4 Neon (High)",
+        "model": "google/gemini-4-neon",
+        "thinkingDefault": "high",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-neon-medium": {
+        "name": "SillyTavern · Gemini 4 Neon (Medium)",
+        "model": "google/gemini-4-neon",
+        "thinkingDefault": "medium",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-neon-low": {
+        "name": "SillyTavern · Gemini 4 Neon (Low)",
+        "model": "google/gemini-4-neon",
+        "thinkingDefault": "low",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-4-neon-off": {
+        "name": "SillyTavern · Gemini 4 Neon (Off)",
+        "model": "google/gemini-4-neon",
+        "thinkingDefault": "off",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-3-5-flash-lite-medium": {
+        "name": "SillyTavern · Gemini 3.5 Flash-Lite (Medium)",
+        "model": "google/gemini-3.5-flash-lite",
+        "thinkingDefault": "medium",
+        "contextInjection": "never",
+        "skills": []
+      },
+      "st-gemini-3-5-flash-lite-off": {
+        "name": "SillyTavern · Gemini 3.5 Flash-Lite (Off)",
+        "model": "google/gemini-3.5-flash-lite",
+        "thinkingDefault": "off",
+        "contextInjection": "never",
+        "skills": []
+      }
+    }
+  },
+  "plugins": {
+    "load": {
+      "paths": [
+        "/ABSOLUTE/PATH/TO/plugins/st-ultra-pure"
+      ]
+    },
+    "entries": {
+      "active-memory": {
+        "enabled": false
+      },
+      "st-ultra-pure": {
+        "enabled": true,
+        "hooks": {
+          "allowConversationAccess": true,
+          "allowPromptModification": true,
+          "allowModelRequest": true
+        },
+        "config": {
+          "enabled": true,
+          "interceptAllOpenAiRequests": true,
+          "unfoldMultiTurnHistory": true,
+          "customSystemPrompt": "",
+          "debugDumpLastPayload": false
+        }
+      }
+    }
+  }
+}
