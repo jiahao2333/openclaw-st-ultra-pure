@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.0-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/Version-v1.0.1-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -28,7 +28,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
 
 ## 核心技术特性（真正的 0 字节底座残留）
 
-1. **第一阶段（`before_prompt_build` + 关闭 `toolSearch`/`codeMode`）**：在提示词编译前剪除 100% 内置工具与检索元工具，抓包实测 `hasTools: false`（0 工具残留）。
+1. **第一阶段（显式 `group:*` 内置工具组屏蔽 + 关闭 `toolSearch`/`codeMode` · 100% 兼容酒馆工具调用抗截断）**：不使用会误杀客户端工具的通配符 `"*"` 或 `toolsAllow: []`，而是精准屏蔽全部 12 个 OpenClaw 内置工具组。平时纯文本聊天时发往上游为 **0 工具（`hasTools: false`）**；**而当您在酒馆开启「工具调用抗截断 / 函数调用预设」或酒馆扩展插件发送自定义 `tools` 与 `tool_choice` 时，酒馆自身的工具定义会 100% 原封不动透传给 Gemini 并原样流式返回 `tool_calls`，完全不受影响！**
 2. **第二阶段（`before_model_request` 终末请求重写）**：在发往 Google AI Ultra（`google-generative-ai` REST 传输层）前的最后一刻精准净化：
    - **0 字节底座直通**：仅将 `## Conversation Context` 中属于酒馆自身的 `system` / `developer` 提示词（角色卡、世界书、破限预设）无损提取进 `systemInstruction.parts`，将 7,600+ 字符的 OpenClaw 框架底座 100% 剥离清零（当酒馆未发 `system` 消息时直接删除该字段，做到真正的 **0 字节绝对透明直通**）。
    - **彻底铲除 `⟦openclaw:ctx⟧` 时间戳块**：自动识别并清除所有隐藏元数据 `user` 块与时间戳前缀，杜绝古风/奇幻卡时代穿帮。

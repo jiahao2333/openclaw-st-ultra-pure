@@ -31,7 +31,27 @@
   },
   "tools": {
     "deny": [
-      "*"
+      "group:openclaw",
+      "group:plugins",
+      "group:fs",
+      "group:runtime",
+      "group:web",
+      "group:memory",
+      "group:sessions",
+      "group:ui",
+      "group:messaging",
+      "group:automation",
+      "group:nodes",
+      "group:agents",
+      "group:media",
+      "transcripts",
+      "search",
+      "find",
+      "grep",
+      "glob",
+      "github_read",
+      "github_search",
+      "structured_output"
     ],
     "toolSearch": false,
     "codeMode": false,

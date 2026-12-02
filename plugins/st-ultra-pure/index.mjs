@@ -32,10 +32,8 @@ export function stripOpenClawInboundMeta(text) {
   if (typeof text !== 'string' || !text) return '';
   let out = text.replace(/\r\n/g, '\n');
 
-  // 1. Strip `<active_memory_plugin>...</active_memory_plugin>` blocks
   out = out.replace(/(?:^|\n)Context:\s*\n<active_memory_plugin>[\s\S]*?<\/active_memory_plugin>\s*/g, '\n');
 
-  // 2. Strip any `<Label>: ⟦openclaw:ctx⟧` fenced JSON or line blocks
   if (out.includes(INBOUND_CTX_SENTINEL)) {
     out = out.replace(
       /(?:^|\n)[^\n]*⟦openclaw:ctx⟧[ \t]*\n```json\n[\s\S]*?\n```[ \t]*(?:\n|$)/g,
@@ -44,20 +42,19 @@ export function stripOpenClawInboundMeta(text) {
     out = out.replace(/(?:^|\n)[^\n]*⟦openclaw:ctx⟧[^\n]*(?:\n(?!\n)[^\n]*)*/g, '\n');
   }
 
-  // 3. Strip legacy untrusted metadata blocks if ever present
   out = out.replace(
     /^(?:\s*(?:Conversation info|Sender) \(untrusted metadata\):\s*```json[\s\S]*?```\s*)+/,
     ''
   );
 
-  // 4. Strip leading envelope timestamp `[Wed 2026-12-02 23:25 GMT+8] `
   out = out.replace(/^\s*\[(?:[A-Za-z]{3}\s+)?\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?(?:\s+[^\]]+)?\]\s*/, '');
 
   return out.trim();
 }
 
 /**
- * Surgically extract ONLY the system/developer prompt sent by SillyTavern,
+ * Surgically extract ONLY the system/developer prompt sent by SillyTavern
+ * (including client `tool_choice` directive inside `## Conversation Context`),
  * stripping 100% of OpenClaw's built-in persona, Execution Bias, Care, Workspace, Runtime, Inbound Meta, and Model tail.
  */
 export function extractPureTavernSystemPrompt(rawSys, customFallback = '') {
@@ -77,14 +74,12 @@ export function extractPureTavernSystemPrompt(rawSys, customFallback = '') {
     }
   }
 
-  // If neither marker exists, SillyTavern sent zero `system` / `developer` messages
   if (bodyStart === -1) {
     return custom;
   }
 
   let extracted = normalized.slice(bodyStart);
 
-  // Cut off everything starting at OpenClaw's trailing `## Runtime` or `### Message Context`
   for (const tailMarker of ['\n## Runtime\n', '\n### Message Context\n']) {
     const idx = extracted.indexOf(tailMarker);
     if (idx !== -1) {
@@ -92,7 +87,6 @@ export function extractPureTavernSystemPrompt(rawSys, customFallback = '') {
     }
   }
 
-  // Strip optional OpenClaw `## Reactions` guidance if present right before `## Runtime`
   const reactionsIdx = extracted.lastIndexOf('\n## Reactions\n');
   if (reactionsIdx !== -1 && /reactions:\s*(?:MINIMAL|EXTENSIVE)\./.test(extracted.slice(reactionsIdx))) {
     extracted = extracted.slice(0, reactionsIdx);
@@ -107,7 +101,7 @@ export function extractPureTavernSystemPrompt(rawSys, customFallback = '') {
 
 /**
  * Parse OpenClaw's packed `[Chat messages since your last reply - for context]` text into
- * clean `{ role: 'user' | 'assistant', text }` turns. Returns null if text is not packed.
+ * clean `{ role: 'user' | 'assistant', text }` turns (also preserving `Tool:` entries if present).
  */
 export function parsePackedHistoryTurns(combinedText) {
   const norm = combinedText.replace(/\r\n/g, '\n');
@@ -149,11 +143,12 @@ export function parsePackedHistoryTurns(combinedText) {
   };
 
   for (const line of lines) {
-    const m = line.match(/^(User|Assistant):\s?(.*)$/);
+    const m = line.match(/^(User|Assistant|Tool(?::[^\s:]+)?):\s?(.*)$/);
     if (m) {
       flushTurn();
-      currentRole = m[1];
-      currentLines.push(m[2]);
+      const tag = m[1];
+      currentRole = tag === 'Assistant' ? 'Assistant' : 'User';
+      currentLines.push(tag.startsWith('Tool') ? `[${tag}] ${m[2]}` : m[2]);
     } else if (currentRole) {
       currentLines.push(line);
     }
@@ -178,7 +173,7 @@ function normalizeAlternatingGeminiContents(rawTurns) {
         cleanParts.push(p);
       }
     }
-    if (cleanParts.length === 0) continue; // Drops pure `⟦openclaw:ctx⟧` hidden user turns
+    if (cleanParts.length === 0) continue;
 
     const role = turn.role === 'model' ? 'model' : 'user';
     const prev = merged[merged.length - 1];
@@ -203,7 +198,6 @@ function normalizeAlternatingGeminiContents(rawTurns) {
     }
   }
 
-  // Gemini REST API requires `contents[0].role === 'user'` (handles SillyTavern cards starting with an Assistant greeting)
   if (merged.length > 0 && merged[0].role === 'model') {
     merged.unshift({
       role: 'user',
@@ -214,10 +208,6 @@ function normalizeAlternatingGeminiContents(rawTurns) {
   return merged;
 }
 
-/**
- * Strip all OpenClaw hidden metadata turns (`⟦openclaw:ctx⟧`) AND unfold packed multi-turn RP history
- * into clean, strictly alternating Gemini `{ role: 'user' | 'model', parts }` turns.
- */
 export function unfoldPackedGeminiContents(contents, unfoldHistory = true) {
   if (!Array.isArray(contents) || contents.length === 0) return contents;
 
@@ -300,7 +290,7 @@ const pluginEntry = {
   id: PLUGIN_ID,
   name: 'SillyTavern Pure Passthrough',
   description:
-    'Zero-overhead SillyTavern passthrough for OpenClaw Gateway: removes all built-in tools, base system prompt blocks & hidden inbound metadata turns, and restores native multi-turn Gemini contents.',
+    'Zero-overhead SillyTavern passthrough for OpenClaw Gateway: strips all built-in OpenClaw tools, base system prompt & hidden metadata while 100% preserving SillyTavern client tools (anti-truncation tool calling) and multi-turn Gemini contents.',
   register(api) {
     const rawCfg = isRecord(api?.pluginConfig) ? api.pluginConfig : {};
     const cfg = {
@@ -311,22 +301,16 @@ const pluginEntry = {
       debugDumpLastPayload: rawCfg.debugDumpLastPayload === true,
     };
 
-    // Stage 1: Strip built-in agent tools before prompt compilation
-    api.on('before_prompt_build', (_event, ctx) => {
-      if (!shouldInterceptContext(ctx, cfg)) return undefined;
-      return {
-        toolsAllow: [],
-      };
-    });
+    // Built-in OpenClaw tools are disabled via explicit `group:*` denylist in `openclaw.json`
+    // (never using wildcard `"*"` or `toolsAllow: []`), so SillyTavern's own `tools` & `tool_choice`
+    // (such as anti-truncation function-calling presets) pass through 100% intact!
 
-    // Stage 2: Surgically strip 100% of OpenClaw's built-in system base & hidden `⟦openclaw:ctx⟧` metadata turns
     api.on('before_model_request', (event, ctx) => {
       if (!shouldInterceptContext(ctx, cfg)) return undefined;
       if (event?.runtime !== 'embedded' || !isRecord(event.payload)) return undefined;
 
       const origPayload = event.payload;
 
-      // Case A: Google Gemini / Google AI Ultra Plan (`{ contents, systemInstruction, generationConfig }`)
       if (Array.isArray(origPayload.contents)) {
         const rawSys = readGoogleSystemInstructionText(origPayload);
         const pureSys = extractPureTavernSystemPrompt(rawSys, cfg.customSystemPrompt);
@@ -366,12 +350,14 @@ const pluginEntry = {
           unfoldedTurns: nextContents.length,
           roles: nextContents.map(c => c.role),
           hasTools: Boolean(nextPayload.tools),
+          toolNames: Array.isArray(nextPayload.tools)
+            ? nextPayload.tools.flatMap(t => (t?.functionDeclarations ?? []).map(fd => fd.name))
+            : [],
         });
 
         return { payload: nextPayload };
       }
 
-      // Case B: OpenAI-compatible provider payload (`{ model, messages, ... }`)
       if (Array.isArray(origPayload.messages) && origPayload.messages.length > 0) {
         let rawSys = '';
         let pureSys = '';

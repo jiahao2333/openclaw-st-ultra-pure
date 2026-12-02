@@ -10,6 +10,30 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
 
+export const BUILTIN_TOOL_DENYLIST = [
+  'group:openclaw',
+  'group:plugins',
+  'group:fs',
+  'group:runtime',
+  'group:web',
+  'group:memory',
+  'group:sessions',
+  'group:ui',
+  'group:messaging',
+  'group:automation',
+  'group:nodes',
+  'group:agents',
+  'group:media',
+  'transcripts',
+  'search',
+  'find',
+  'grep',
+  'glob',
+  'github_read',
+  'github_search',
+  'structured_output',
+];
+
 const I18N = {
   en: {
     banner: 'OpenClaw x SillyTavern (Google AI Ultra) — Zero-Overhead Setup Wizard',
@@ -18,7 +42,7 @@ const I18N = {
     askToken: 'Local API Bearer Key for SillyTavern',
     installing: 'Installing latest openclaw into ./app (self-contained)...',
     installedOk: 'OpenClaw package installed successfully.',
-    writingCfg: 'Generating zero-overhead ./state/openclaw.json and launcher scripts...',
+    writingCfg: 'Generating zero-overhead ./state/openclaw.json and pure-ASCII launcher scripts...',
     doneTitle: 'Setup Complete! Follow these 3 steps to use in SillyTavern:',
     step1Win: '1. Double-click  1_Login_Google_Ultra.cmd  to sign in with your Google AI Ultra account(s).',
     step2Win: '2. Double-click  2_Start_ST_Gateway.cmd    to start the local reverse proxy (close window to stop).',
@@ -28,10 +52,6 @@ const I18N = {
     apiUrlLabel: '   - Custom Endpoint (Base URL)',
     apiKeyLabel: '   - Custom API Key            ',
     modelHint: '   - Click Connect and pick any openclaw/st-gemini-* model + thinking tier from the dropdown!',
-    loginBanner: 'Google AI Ultra OAuth Sign-In (Run again anytime to add multiple Google accounts)',
-    gwBanner: 'SillyTavern Zero-Base Passthrough Gateway (Close this window anytime to exit cleanly)',
-    uiBanner: 'Opening OpenClaw Control UI in your default browser...',
-    cliBanner: 'OpenClaw Portable CLI Shell Ready.',
   },
   ja: {
     banner: 'OpenClaw x SillyTavern (Google AI Ultra) — ゼロオーバーヘッド自動構築ウィザード',
@@ -50,10 +70,6 @@ const I18N = {
     apiUrlLabel: '   - Custom Endpoint (Base URL)',
     apiKeyLabel: '   - Custom API Key            ',
     modelHint: '   - Connect を押すと、モデル一覧から openclaw/st-gemini-*（思考レベル別）をそのまま選択できます！',
-    loginBanner: 'Google AI Ultra OAuth ログイン（複数アカウントを追加する場合は再実行してください）',
-    gwBanner: 'SillyTavern ゼロベース透過プロキシ稼働中（終了時はこのウィンドウを閉じてください）',
-    uiBanner: 'ブラウザで OpenClaw 管理パネル (Control UI) を開いています...',
-    cliBanner: 'OpenClaw ポータブル CLI ターミナルが準備完了しました。',
   },
   zh: {
     banner: 'OpenClaw x SillyTavern (Google AI Ultra) — 酒馆零底座透明反代一键部署向导',
@@ -62,7 +78,7 @@ const I18N = {
     askToken: '本地酒馆连接密钥 (API Key)',
     installing: '正在将最新版 openclaw 绿色安装至 ./app 目录（不污染全局环境）...',
     installedOk: 'OpenClaw 核心包安装完成！',
-    writingCfg: '正在动态生成零硬编码 ./state/openclaw.json 与一键启动脚本...',
+    writingCfg: '正在动态生成零硬编码 ./state/openclaw.json 与纯 ASCII 防乱码启动脚本...',
     doneTitle: '部署大功告成！只需三步即可在酒馆（SillyTavern）畅享 Google AI Ultra 额度：',
     step1Win: '1. 双击运行  1_Login_Google_Ultra.cmd  登录您的 Google AI Ultra 账号（支持重复运行叠加多个账号）。',
     step2Win: '2. 双击运行  2_Start_ST_Gateway.cmd    启动酒馆纯净反代网关（不玩时直接关窗即退，零后台常驻）。',
@@ -70,12 +86,8 @@ const I18N = {
     step2Posix: '2. 运行  ./2_start_st_gateway.sh    启动酒馆纯净反代网关（Ctrl+C 即可彻底停止）。',
     step3: '3. 打开酒馆顶部的「API 连接」->「Chat Completion」->「Custom (OpenAI-compatible)」填入：',
     apiUrlLabel: '   - 自定义端点 (Base URL)',
-    apiKeyLabel: '   - 自定义 API 密钥      ',
+    apiKeyLabel: '   - 自定义 API Key      ',
     modelHint: '   - 点击 Connect 连接后，直接在模型下拉菜单点选任意 openclaw/st-gemini-* 模型与思考档位即可！',
-    loginBanner: 'Google AI Ultra 官方 OAuth 登录向导（有多个订阅号可重复运行共存）',
-    gwBanner: 'SillyTavern 酒馆零底座透明直通网关运行中（用完直接关闭本窗口即可彻底退出）',
-    uiBanner: '正在为您打开 OpenClaw 本地可视化管理面板 (Control UI)...',
-    cliBanner: 'OpenClaw 专属便携命令行环境已就绪。',
   },
 };
 
@@ -145,7 +157,7 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = 'st-opencla
   const workspacePath = `${normBase}/workspace-empty`;
   const pluginPath = `${normBase}/plugins/st-ultra-pure`;
 
-  const cfg = {
+  return {
     gateway: {
       mode: 'local',
       resources: {
@@ -192,7 +204,9 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = 'st-opencla
       },
     },
     tools: {
-      deny: ['*'],
+      // Explicit built-in group denylist (never `"*"`!) so OpenClaw built-in tools are 100% disabled
+      // while SillyTavern's own client `tools` / `tool_choice` (anti-truncation) pass through 100% intact!
+      deny: [...BUILTIN_TOOL_DENYLIST],
       toolSearch: false,
       codeMode: false,
       swarm: false,
@@ -361,82 +375,65 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = 'st-opencla
       },
     },
   };
-
-  return cfg;
 }
 
-function writeLauncherScripts({ baseDir, port, token, t }) {
-  if (IS_WIN) {
-    const winEnvHeader = [
-      '@echo off',
-      'chcp 65001 >nul',
-      'set "BASE_DIR=%~dp0"',
-      'if "%BASE_DIR:~-1%"=="\\" set "BASE_DIR=%BASE_DIR:~0,-1%"',
-      'if exist "%BASE_DIR%\\runtime\\node\\node.exe" set "PATH=%BASE_DIR%\\runtime\\node;%PATH%"',
-      'set "PATH=%BASE_DIR%\\app\\node_modules\\.bin;%PATH%"',
-      'set "OPENCLAW_HOME=%BASE_DIR%\\state"',
-      'set "OPENCLAW_STATE_DIR=%BASE_DIR%\\state"',
-      'set "OPENCLAW_CONFIG_PATH=%BASE_DIR%\\state\\openclaw.json"',
-      'set "NO_PROXY=localhost,127.0.0.1,::1"',
-    ].join('\r\n');
+/**
+ * Generate 100% pure-ASCII + CRLF `.cmd` wrappers on Windows (or `.sh` on macOS/Linux)
+ * that delegate all localized UTF-8 output and execution to `scripts/launcher.mjs`.
+ * This completely eliminates Windows `cmd.exe` GBK/Shift-JIS multi-byte offset corruption!
+ */
+export function writeLauncherScripts({ baseDir, port, lang = 'en', platform = process.platform }) {
+  const stateDir = path.join(baseDir, 'state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, '.ui-lang'), `${lang}\n`, 'utf8');
 
-    fs.writeFileSync(
-      path.join(baseDir, '1_Login_Google_Ultra.cmd'),
-      `${winEnvHeader}\r\necho ============================================================================\r\necho   ${t.loginBanner}\r\necho ============================================================================\r\ncall "%BASE_DIR%\\app\\node_modules\\.bin\\openclaw.cmd" models auth login --provider google --set-default\r\necho.\r\ncall "%BASE_DIR%\\app\\node_modules\\.bin\\openclaw.cmd" models status\r\npause\r\n`,
-      'utf8'
-    );
-
-    fs.writeFileSync(
-      path.join(baseDir, '2_Start_ST_Gateway.cmd'),
-      `${winEnvHeader}\r\ntitle OpenClaw ST Pure Gateway (127.0.0.1:${port})\r\necho ============================================================================\r\necho   ${t.gwBanner}\r\necho   * Base URL : http://127.0.0.1:${port}/v1\r\necho   * API Key  : ${token}\r\necho ============================================================================\r\ncall "%BASE_DIR%\\app\\node_modules\\.bin\\openclaw.cmd" gateway run\r\npause\r\n`,
-      'utf8'
-    );
-
-    fs.writeFileSync(
-      path.join(baseDir, '3_Open_Control_UI.cmd'),
-      `${winEnvHeader}\r\necho ${t.uiBanner}\r\ncall "%BASE_DIR%\\app\\node_modules\\.bin\\openclaw.cmd" dashboard\r\npause\r\n`,
-      'utf8'
-    );
-
-    fs.writeFileSync(
-      path.join(baseDir, '4_OpenClaw_CLI.cmd'),
-      `${winEnvHeader}\r\nif not "%~1"=="" (\r\n  call "%BASE_DIR%\\app\\node_modules\\.bin\\openclaw.cmd" %*\r\n  exit /b %ERRORLEVEL%\r\n)\r\necho ${t.cliBanner}\r\ncmd /k\r\n`,
-      'utf8'
-    );
-  } else {
-    const posixHeader = [
-      '#!/usr/bin/env bash',
-      'set -euo pipefail',
-      'BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
-      'if [[ -x "$BASE_DIR/runtime/node/bin/node" ]]; then export PATH="$BASE_DIR/runtime/node/bin:$PATH"; fi',
-      'export PATH="$BASE_DIR/app/node_modules/.bin:$PATH"',
-      'export OPENCLAW_HOME="$BASE_DIR/state"',
-      'export OPENCLAW_STATE_DIR="$BASE_DIR/state"',
-      'export OPENCLAW_CONFIG_PATH="$BASE_DIR/state/openclaw.json"',
-      'export NO_PROXY="localhost,127.0.0.1,::1"',
-    ].join('\n');
-
-    const writeSh = (name, body) => {
-      const full = path.join(baseDir, name);
-      fs.writeFileSync(full, `${posixHeader}\n${body}\n`, { encoding: 'utf8', mode: 0o755 });
+  if (platform === 'win32') {
+    const buildWinCmd = (mode, pauseAfter = true, customTitle = '') => {
+      const lines = [
+        '@echo off',
+        'chcp 65001 >nul',
+        ...(customTitle ? [`title ${customTitle}`] : []),
+        'if exist "%~dp0runtime\\node\\node.exe" (',
+        `  "%~dp0runtime\\node\\node.exe" "%~dp0scripts\\launcher.mjs" ${mode} %*`,
+        ') else (',
+        `  node "%~dp0scripts\\launcher.mjs" ${mode} %*`,
+        ')',
+        ...(pauseAfter ? ['echo.', 'pause'] : []),
+        '',
+      ];
+      return lines.join('\r\n');
     };
 
-    writeSh(
-      '1_login_google_ultra.sh',
-      `echo "=== ${t.loginBanner} ==="\n"$BASE_DIR/app/node_modules/.bin/openclaw" models auth login --provider google --set-default\n"$BASE_DIR/app/node_modules/.bin/openclaw" models status`
+    fs.writeFileSync(path.join(baseDir, '1_Login_Google_Ultra.cmd'), buildWinCmd('login', true), 'ascii');
+    fs.writeFileSync(
+      path.join(baseDir, '2_Start_ST_Gateway.cmd'),
+      buildWinCmd('gateway', true, `OpenClaw ST Pure Gateway (127.0.0.1:${port})`),
+      'ascii'
     );
-    writeSh(
-      '2_start_st_gateway.sh',
-      `echo "=== ${t.gwBanner} ==="\necho "  * Base URL : http://127.0.0.1:${port}/v1"\necho "  * API Key  : ${token}"\nexec "$BASE_DIR/app/node_modules/.bin/openclaw" gateway run`
-    );
-    writeSh(
-      '3_open_control_ui.sh',
-      `echo "${t.uiBanner}"\n"$BASE_DIR/app/node_modules/.bin/openclaw" dashboard`
-    );
-    writeSh(
-      '4_openclaw_cli.sh',
-      `if [[ $# -gt 0 ]]; then exec "$BASE_DIR/app/node_modules/.bin/openclaw" "$@"; fi\necho "${t.cliBanner}"\nexec "\${SHELL:-/bin/bash}"`
-    );
+    fs.writeFileSync(path.join(baseDir, '3_Open_Control_UI.cmd'), buildWinCmd('dashboard', true), 'ascii');
+    fs.writeFileSync(path.join(baseDir, '4_OpenClaw_CLI.cmd'), buildWinCmd('cli', false), 'ascii');
+  } else {
+    const buildPosixSh = mode =>
+      [
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        'BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+        'if [[ -x "$BASE_DIR/runtime/node/bin/node" ]]; then',
+        `  exec "$BASE_DIR/runtime/node/bin/node" "$BASE_DIR/scripts/launcher.mjs" ${mode} "$@"`,
+        'else',
+        `  exec node "$BASE_DIR/scripts/launcher.mjs" ${mode} "$@"`,
+        'fi',
+        '',
+      ].join('\n');
+
+    for (const [name, mode] of [
+      ['1_login_google_ultra.sh', 'login'],
+      ['2_start_st_gateway.sh', 'gateway'],
+      ['3_open_control_ui.sh', 'dashboard'],
+      ['4_openclaw_cli.sh', 'cli'],
+    ]) {
+      fs.writeFileSync(path.join(baseDir, name), buildPosixSh(mode), { encoding: 'utf8', mode: 0o755 });
+    }
   }
 }
 
@@ -517,8 +514,8 @@ async function runInteractiveWizard() {
     }
 
     if (!args.skipInstall) {
-      const ocBin = path.join(appDir, 'node_modules', '.bin', IS_WIN ? 'openclaw.cmd' : 'openclaw');
-      if (!fs.existsSync(ocBin)) {
+      const ocEntry = path.join(appDir, 'node_modules', 'openclaw', 'openclaw.mjs');
+      if (!fs.existsSync(ocEntry)) {
         console.log(`\n[*] ${t.installing}`);
         const npmCmd = IS_WIN ? 'npm.cmd' : 'npm';
         const env = { ...process.env };
@@ -543,7 +540,7 @@ async function runInteractiveWizard() {
     console.log(`[*] ${t.writingCfg}`);
     const cfg = buildOpenClawConfig({ baseDir, port, token, proxyUrl });
     fs.writeFileSync(path.join(stateDir, 'openclaw.json'), JSON.stringify(cfg, null, 2) + '\n', 'utf8');
-    writeLauncherScripts({ baseDir, port, token, t });
+    writeLauncherScripts({ baseDir, port, lang });
 
     console.log('\n============================================================================');
     console.log(`  ${t.doneTitle}`);

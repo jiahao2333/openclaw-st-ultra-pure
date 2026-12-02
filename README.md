@@ -4,7 +4,7 @@
 
 **Zero-Overhead SillyTavern (OpenAI-Compatible) Passthrough Plugin & One-Click Portable Gateway Kit for OpenClaw (`Google AI Ultra Plan`)**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.0-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/Version-v1.0.1-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -28,7 +28,7 @@ However, connecting **SillyTavern** directly to a stock OpenClaw Gateway suffers
 
 ## How `st-ultra-pure` Achieves True 0-Byte Overhead
 
-1. **Stage 1 (`before_prompt_build` + `toolSearch: false`)**: Returns `{ toolsAllow: [] }` and disables `toolSearch` / `codeMode`, guaranteeing `hasTools: false` (zero tools sent upstream).
+1. **Stage 1 (Explicit `group:*` Built-In Tool Denylist + `toolSearch: false`)**: Disables 100% of OpenClaw's built-in tools (`group:openclaw`, `group:plugins`, `group:fs`, etc.) and `toolSearch` / `codeMode` **without** using wildcard `"*"` or `toolsAllow: []`. When SillyTavern sends plain text, `hasTools: false` (0 tools sent upstream); **when SillyTavern sends its own client `tools` / `tool_choice` (such as anti-truncation function-calling presets), they pass through 100% intact and return native OpenAI `tool_calls` SSE chunks!**
 2. **Stage 2 (`before_model_request`)**: Intercepts the final `google-generative-ai` REST payload right before transmission:
    - **0-Byte Base Overhead**: Surgically extracts *only* SillyTavern's own `system` / `developer` prompts from `## Conversation Context` into `systemInstruction.parts` (deleting `systemInstruction` completely when SillyTavern sends none).
    - **Sentinel Metadata Purge**: Strips all `⟦openclaw:ctx⟧` JSON metadata blocks, `<active_memory_plugin>` blocks, and envelope timestamps.

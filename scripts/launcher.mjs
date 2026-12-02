@@ -1,0 +1,142 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const BASE_DIR = path.resolve(SCRIPT_DIR, '..');
+const IS_WIN = process.platform === 'win32';
+
+const portableNode = IS_WIN
+  ? path.join(BASE_DIR, 'runtime', 'node', 'node.exe')
+  : path.join(BASE_DIR, 'runtime', 'node', 'bin', 'node');
+const nodeBin = fs.existsSync(portableNode) ? portableNode : process.execPath;
+const openclawEntry = path.join(BASE_DIR, 'app', 'node_modules', 'openclaw', 'openclaw.mjs');
+
+if (!fs.existsSync(openclawEntry)) {
+  console.error(`[Error] OpenClaw not installed yet at: ${openclawEntry}`);
+  console.error('Please run setup.cmd (Windows) or ./setup.sh (macOS/Linux) first.');
+  process.exit(1);
+}
+
+const stateDir = path.join(BASE_DIR, 'state');
+const configPath = path.join(stateDir, 'openclaw.json');
+const langFile = path.join(stateDir, '.ui-lang');
+fs.mkdirSync(stateDir, { recursive: true });
+
+let lang = 'en';
+try {
+  if (fs.existsSync(langFile)) {
+    const saved = fs.readFileSync(langFile, 'utf8').trim();
+    if (['en', 'ja', 'zh'].includes(saved)) lang = saved;
+  } else {
+    const loc = (Intl.DateTimeFormat().resolvedOptions().locale || '').toLowerCase();
+    if (loc.startsWith('ja')) lang = 'ja';
+    else if (loc.startsWith('zh')) lang = 'zh';
+  }
+} catch {
+  /* ignore */
+}
+
+let cfgPort = 18789;
+let cfgToken = 'st-openclaw-local';
+let cfgProxy = '';
+try {
+  const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  if (cfg?.gateway?.port) cfgPort = cfg.gateway.port;
+  if (cfg?.gateway?.auth?.token) cfgToken = cfg.gateway.auth.token;
+  if (cfg?.proxy?.enabled && cfg?.proxy?.proxyUrl) cfgProxy = cfg.proxy.proxyUrl;
+} catch {
+  /* ignore */
+}
+
+const MESSAGES = {
+  en: {
+    loginBanner: 'Google AI Ultra OAuth Sign-In (Run again anytime to add multiple Google accounts)',
+    statusBanner: 'Current Authenticated Accounts & Models:',
+    gwBanner: 'SillyTavern Zero-Base Passthrough Gateway (Client Tools / Anti-Truncation Supported)',
+    gwHint: 'Keep this window open while using SillyTavern; close it anytime to exit cleanly.',
+    uiBanner: 'Opening OpenClaw Control UI in your default browser...',
+    cliBanner: 'OpenClaw Portable CLI Shell Ready.',
+  },
+  ja: {
+    loginBanner: 'Google AI Ultra OAuth ログイン（複数アカウントを追加する場合は再実行してください）',
+    statusBanner: '現在の認証済みアカウントとモデル状態：',
+    gwBanner: 'SillyTavern ゼロベース透過プロキシ（クライアント側ツール呼び出し／切断対策対応）',
+    gwHint: 'SillyTavern 利用中はこのウィンドウを開いたままにし、終了時は閉じてください。',
+    uiBanner: 'ブラウザで OpenClaw 管理パネル (Control UI) を開いています...',
+    cliBanner: 'OpenClaw ポータブル CLI ターミナルが準備完了しました。',
+  },
+  zh: {
+    loginBanner: 'Google AI Ultra 官方 OAuth 登录向导（有多个订阅号可重复双击共存）',
+    statusBanner: '当前已绑定的账号与模型状态检查：',
+    gwBanner: 'SillyTavern 酒馆零底座透明直通网关（原生支持酒馆工具调用抗截断）',
+    gwHint: '保持本窗口开启即可在酒馆对话；不玩时直接点击右上角关闭即可彻底退出！',
+    uiBanner: '正在为您打开 OpenClaw 本地可视化管理面板 (Control UI)...',
+    cliBanner: 'OpenClaw 专属便携命令行环境已就绪。',
+  },
+};
+
+const t = MESSAGES[lang] || MESSAGES.en;
+
+const env = {
+  ...process.env,
+  PATH: `${path.dirname(nodeBin)}${path.delimiter}${path.join(BASE_DIR, 'app', 'node_modules', '.bin')}${path.delimiter}${process.env.PATH || ''}`,
+  OPENCLAW_HOME: stateDir,
+  OPENCLAW_STATE_DIR: stateDir,
+  OPENCLAW_CONFIG_PATH: configPath,
+  NO_PROXY: 'localhost,127.0.0.1,::1',
+};
+
+if (cfgProxy) {
+  env.HTTP_PROXY = cfgProxy;
+  env.HTTPS_PROXY = cfgProxy;
+}
+
+function runOpenClaw(args) {
+  const res = spawnSync(nodeBin, [openclawEntry, ...args], {
+    cwd: BASE_DIR,
+    env,
+    stdio: 'inherit',
+  });
+  return res.status ?? 0;
+}
+
+const mode = (process.argv[2] || '').toLowerCase();
+const extraArgs = process.argv.slice(3);
+
+if (mode === 'login') {
+  console.log('============================================================================');
+  console.log(`  ${t.loginBanner}`);
+  console.log('============================================================================\n');
+  const code = runOpenClaw(['models', 'auth', 'login', '--provider', 'google', '--set-default', ...extraArgs]);
+  console.log('\n============================================================================');
+  console.log(`  ${t.statusBanner}`);
+  console.log('============================================================================');
+  runOpenClaw(['models', 'status']);
+  process.exit(code);
+} else if (mode === 'gateway') {
+  console.log('============================================================================');
+  console.log(`  ${t.gwBanner}`);
+  console.log(`  * Base URL : http://127.0.0.1:${cfgPort}/v1`);
+  console.log(`  * API Key  : ${cfgToken}`);
+  console.log(`  * Proxy    : ${cfgProxy || 'Direct'}`);
+  console.log(`  * ${t.gwHint}`);
+  console.log('============================================================================\n');
+  process.exit(runOpenClaw(['gateway', 'run', ...extraArgs]));
+} else if (mode === 'dashboard') {
+  console.log(`${t.uiBanner}\n`);
+  process.exit(runOpenClaw(['dashboard', ...extraArgs]));
+} else if (mode === 'cli') {
+  if (extraArgs.length > 0) {
+    process.exit(runOpenClaw(extraArgs));
+  }
+  console.log(`${t.cliBanner}\n`);
+  const shell = IS_WIN ? 'cmd.exe' : process.env.SHELL || '/bin/bash';
+  const shellArgs = IS_WIN ? ['/k'] : [];
+  const res = spawnSync(shell, shellArgs, { cwd: BASE_DIR, env, stdio: 'inherit' });
+  process.exit(res.status ?? 0);
+} else {
+  console.error(`Unknown launcher mode: ${mode}`);
+  process.exit(1);
+}
