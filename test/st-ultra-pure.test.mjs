@@ -869,7 +869,7 @@ test('isGoogleInteractionsPayload strictly rejects OpenAI / Azure / Copilot Resp
   );
 });
 
-test('empty trailing User: guard or empty Tool:call_id: result never leaks literal role tags into unfolded turns', () => {
+test('empty trailing User: guard or empty Tool:call_id: result never leaks literal role tags AND never ends with a model turn (prevents Gemini 4 HTTP 400)', () => {
   const packedWithEmptyTailGuard = [
     '[Chat messages since your last reply - for context]',
     'User: Hello there!',
@@ -882,14 +882,26 @@ test('empty trailing User: guard or empty Tool:call_id: result never leaks liter
   const steps1 = unfoldPackedInteractionsInput([
     { type: 'user_input', content: [{ type: 'text', text: packedWithEmptyTailGuard }] },
   ]);
+  // Must NOT leak literal "User:", and MUST append single-space user_input so Gemini 4 never rejects ending with model_output!
   assert.deepEqual(steps1, [
     { type: 'user_input', content: [{ type: 'text', text: 'Hello there!' }] },
     { type: 'model_output', content: [{ type: 'text', text: 'General Kenobi!' }] },
+    { type: 'user_input', content: [{ type: 'text', text: ' ' }] },
+  ]);
+
+  const gem1 = unfoldPackedGeminiContents([
+    { role: 'user', parts: [{ text: packedWithEmptyTailGuard }] },
+  ]);
+  assert.deepEqual(gem1, [
+    { role: 'user', parts: [{ text: 'Hello there!' }] },
+    { role: 'model', parts: [{ text: 'General Kenobi!' }] },
+    { role: 'user', parts: [{ text: ' ' }] },
   ]);
 
   const packedWithEmptyToolTail = [
     '[Chat messages since your last reply - for context]',
     'User: Run check.',
+    'Assistant: Calling check tool...',
     '',
     '[Current message - respond to this]',
     'Tool:call_abc123: ',
@@ -898,8 +910,11 @@ test('empty trailing User: guard or empty Tool:call_id: result never leaks liter
   const steps2 = unfoldPackedInteractionsInput([
     { type: 'user_input', content: [{ type: 'text', text: packedWithEmptyToolTail }] },
   ]);
+  // Empty tool result turns into clean `[Tool:call_abc123]` user_input turn (no trailing colon, valid user tail!)
   assert.deepEqual(steps2, [
     { type: 'user_input', content: [{ type: 'text', text: 'Run check.' }] },
+    { type: 'model_output', content: [{ type: 'text', text: 'Calling check tool...' }] },
+    { type: 'user_input', content: [{ type: 'text', text: '[Tool:call_abc123]' }] },
   ]);
 });
 

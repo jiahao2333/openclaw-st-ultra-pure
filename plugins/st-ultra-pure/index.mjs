@@ -461,7 +461,7 @@ export function parsePackedHistoryTurns(combinedText) {
       const tag = curMatch[1];
       const isAssistant = tag === 'Assistant';
       const body = curMatch[2] ?? '';
-      const rawCurrent = tag.startsWith('Tool') ? (body ? `[${tag}] ${body}` : '') : body;
+      const rawCurrent = tag.startsWith('Tool') ? (body ? `[${tag}] ${body}` : `[${tag}]`) : body;
       const cleanedCurrent = stripOpenClawInboundMeta(rawCurrent, {
         stripLeadingTimestamp: !isAssistant,
       });
@@ -567,12 +567,19 @@ function normalizeAlternatingGeminiContents(rawTurns, firstTurnPlaceholder = '[S
 export function unfoldPackedGeminiContents(contents, unfoldHistory = true, firstTurnPlaceholder = '[Start]') {
   if (!Array.isArray(contents) || contents.length === 0) return contents;
 
+  const ensureEndsWithUserTurn = turns => {
+    if (turns.length > 0 && turns[turns.length - 1].role === 'model') {
+      turns.push({ role: 'user', parts: [{ text: ' ' }] });
+    }
+    return turns;
+  };
+
   const sanitized = normalizeAlternatingGeminiContents(contents, firstTurnPlaceholder);
-  if (!unfoldHistory || sanitized.length === 0) return sanitized;
+  if (!unfoldHistory || sanitized.length === 0) return ensureEndsWithUserTurn(sanitized);
 
   const lastTurn = sanitized[sanitized.length - 1];
   if (!isRecord(lastTurn) || lastTurn.role !== 'user' || !Array.isArray(lastTurn.parts)) {
-    return sanitized;
+    return ensureEndsWithUserTurn(sanitized);
   }
 
   const textParts = [];
@@ -589,12 +596,12 @@ export function unfoldPackedGeminiContents(contents, unfoldHistory = true, first
       trailingOtherParts.push(p);
     }
   }
-  if (textParts.length === 0) return sanitized;
+  if (textParts.length === 0) return ensureEndsWithUserTurn(sanitized);
 
   const parsedTurns = parsePackedHistoryTurns(textParts.join('\n'));
   if (!parsedTurns) {
     // Non-packed turn: `sanitized` already preserves exact interleaved `[text, image, text]` positions!
-    return sanitized;
+    return ensureEndsWithUserTurn(sanitized);
   }
 
   const expanded = [
@@ -619,7 +626,7 @@ export function unfoldPackedGeminiContents(contents, unfoldHistory = true, first
     }
   }
 
-  return finalContents;
+  return ensureEndsWithUserTurn(finalContents);
 }
 
 function normalizeAlternatingInteractionsSteps(rawSteps, firstTurnPlaceholder = '[Start]') {
@@ -702,12 +709,24 @@ function normalizeAlternatingInteractionsSteps(rawSteps, firstTurnPlaceholder = 
 export function unfoldPackedInteractionsInput(input, unfoldHistory = true, firstTurnPlaceholder = '[Start]') {
   if (!Array.isArray(input) || input.length === 0) return input;
 
+  // Gemini 3.6+ / Gemini 4 strictly rejects requests ending with a model turn (`HTTP 400 INVALID_ARGUMENT`).
+  // Matches `@openclaw/ai` single-space user fallback (`' '`) when a trailing user guard was empty.
+  const ensureEndsWithUserStep = steps => {
+    if (steps.length > 0) {
+      const tailType = steps[steps.length - 1]?.type;
+      if (tailType !== 'user_input' && tailType !== 'function_result') {
+        steps.push({ type: 'user_input', content: [{ type: 'text', text: ' ' }] });
+      }
+    }
+    return steps;
+  };
+
   const sanitized = normalizeAlternatingInteractionsSteps(input, firstTurnPlaceholder);
-  if (!unfoldHistory || sanitized.length === 0) return sanitized;
+  if (!unfoldHistory || sanitized.length === 0) return ensureEndsWithUserStep(sanitized);
 
   const lastStep = sanitized[sanitized.length - 1];
   if (!isRecord(lastStep) || lastStep.type !== 'user_input' || !Array.isArray(lastStep.content)) {
-    return sanitized;
+    return ensureEndsWithUserStep(sanitized);
   }
 
   const textItems = [];
@@ -724,12 +743,12 @@ export function unfoldPackedInteractionsInput(input, unfoldHistory = true, first
       trailingOtherItems.push(item);
     }
   }
-  if (textItems.length === 0) return sanitized;
+  if (textItems.length === 0) return ensureEndsWithUserStep(sanitized);
 
   const parsedTurns = parsePackedHistoryTurns(textItems.join('\n'));
   if (!parsedTurns) {
     // Non-packed step: `sanitized` already preserves exact interleaved `[text, image, text]` order!
-    return sanitized;
+    return ensureEndsWithUserStep(sanitized);
   }
 
   const expanded = [
@@ -754,7 +773,7 @@ export function unfoldPackedInteractionsInput(input, unfoldHistory = true, first
     }
   }
 
-  return finalSteps;
+  return ensureEndsWithUserStep(finalSteps);
 }
 
 function readContentUnionText(val) {
