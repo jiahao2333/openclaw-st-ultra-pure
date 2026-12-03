@@ -17,7 +17,7 @@ const openclawEntry = path.join(BASE_DIR, 'app', 'node_modules', 'openclaw', 'op
 const stateDir = path.join(BASE_DIR, 'state');
 const configPath = path.join(stateDir, 'openclaw.json');
 const langFile = path.join(stateDir, '.ui-lang');
-fs.mkdirSync(stateDir, { recursive: true });
+fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
 
 let lang = 'en';
 try {

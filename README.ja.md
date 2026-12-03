@@ -4,7 +4,7 @@
 
 **SillyTavern 向け OpenClaw（Google AI Ultra プラン対応）ゼロオーバーヘッド透過プロキシプラグイン＆ワンクリック構築キット**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.6-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.6)
+[![Version](https://img.shields.io/badge/Version-v1.0.7-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.7)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -48,7 +48,7 @@ Node.js が未インストール、または非対応バージョンでも心配
   chmod +x setup.sh && ./setup.sh
   ```
 
-ウィザードは **日本語 / English / 简体中文** に対応しており、ポータブル Node.js 取得時の公式 `SHASUMS256.txt` SHA-256 検証、ローカルプロキシ（不要な場合は `none` で直接接続）の自動検出、`./app` への検証済み `openclaw@~2026.12.1` インストール（最新開発版を追う場合は `--latest`）、ランダムなローカル API キー（`st-oc-...`）を含む `./state/openclaw.json` および 4つの起動スクリプトの生成を自動で行います。
+ウィザードは **日本語 / English / 简体中文** に対応しており、ポータブル Node.js 取得時の公式 `SHASUMS256.txt` SHA-256 検証、ローカルプロキシ（不要な場合は `none` で直接接続）の自動検出、`./app` への検証済み固定バージョン `openclaw@2026.12.1` インストール（最新開発版を追う場合は `--latest`）、ランダムなローカル API キー（`st-oc-...`）を含む `./state/openclaw.json`（POSIX 権限 `0600` 保護・クラウド同期や公開リポジトリには含めないでください）および 4つの起動スクリプトの生成を自動で行います。
 
 ### ステップ 2：Google AI Ultra アカウントでログイン
 

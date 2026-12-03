@@ -37,14 +37,17 @@ done
 
 CURL_PROXY_ARGS=()
 if [[ -n "$CLI_PROXY" ]]; then
-  if [[ "${CLI_PROXY,,}" == "none" || "${CLI_PROXY,,}" == "direct" ]]; then
-    CURL_PROXY_ARGS=(--noproxy "*")
-  else
-    if [[ ! "$CLI_PROXY" =~ ^[A-Za-z0-9]+:// ]]; then
-      CLI_PROXY="http://$CLI_PROXY"
-    fi
-    CURL_PROXY_ARGS=(--proxy "$CLI_PROXY")
-  fi
+  case "$CLI_PROXY" in
+    [Nn][Oo][Nn][Ee]|[Dd][Ii][Rr][Ee][Cc][Tt])
+      CURL_PROXY_ARGS=(--noproxy "*")
+      ;;
+    *)
+      if [[ ! "$CLI_PROXY" =~ ^[A-Za-z0-9]+:// ]]; then
+        CLI_PROXY="http://$CLI_PROXY"
+      fi
+      CURL_PROXY_ARGS=(--proxy "$CLI_PROXY")
+      ;;
+  esac
 fi
 
 SELECTED_NODE=""

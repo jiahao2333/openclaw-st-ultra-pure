@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.6-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.6)
+[![Version](https://img.shields.io/badge/Version-v1.0.7-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.7)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -48,7 +48,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
   chmod +x setup.sh && ./setup.sh
   ```
 
-向导会自动对下载的绿色 Node 运行时执行官方 `SHASUMS256.txt` SHA-256 完整性验签，自动探测本机代理端口（如 Clash `7890`、v2rayN `10808` 等；海外直连直接输 `none`），将经兼容性验证的 `openclaw@~2026.12.1` 绿色安装至 `./app`（如需主动追新可传 `--latest`），并生成带唯一高熵随机密钥（`st-oc-...`）的 `./state/openclaw.json` 与 4 个一键启动脚本。
+向导会自动对下载的绿色 Node 运行时执行官方 `SHASUMS256.txt` SHA-256 完整性验签，自动探测本机代理端口（如 Clash `7890`、v2rayN `10808` 等；海外直连直接输 `none`），将精确锁定的已验证版本 `openclaw@2026.12.1` 绿色安装至 `./app`（如需主动追新可传 `--latest`），并生成带唯一高熵随机密钥（`st-oc-...`）的 `./state/openclaw.json`（POSIX 下自动收紧为 `0600` 权限，请勿将 `./state` 目录放入公开仓库或云同步盘）与 4 个一键启动脚本。
 
 ### 第 2 步：登录绑定 Google AI Ultra 账号
 

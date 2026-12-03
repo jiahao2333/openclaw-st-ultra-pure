@@ -7,6 +7,7 @@ import pluginEntry, {
   cloneGeminiContentsShallow,
   cloneInteractionsInputShallow,
   extractPureTavernSystemPrompt,
+  isGoogleInteractionsPayload,
   isGoogleVideoSlotPlaceholder,
   stripOpenClawInboundMeta,
   unfoldPackedGeminiContents,
@@ -466,13 +467,13 @@ test('strict space-aligned history regex ignores bare YAML User:/Assistant: keys
   ]);
 });
 
-test('generateRandomApiToken produces unique high-entropy st-oc-* tokens and VERIFIED_OPENCLAW_SPEC pins ~2026.12.1', () => {
+test('generateRandomApiToken produces unique high-entropy st-oc-* tokens and VERIFIED_OPENCLAW_SPEC pins exact 2026.12.1', () => {
   const t1 = generateRandomApiToken();
   const t2 = generateRandomApiToken();
   assert.match(t1, /^st-oc-[A-Za-z0-9_-]{24}$/);
   assert.match(t2, /^st-oc-[A-Za-z0-9_-]{24}$/);
   assert.notEqual(t1, t2);
-  assert.equal(VERIFIED_OPENCLAW_SPEC, 'openclaw@~2026.12.1');
+  assert.equal(VERIFIED_OPENCLAW_SPEC, 'openclaw@2026.12.1');
 
   const defaultCfg = buildOpenClawConfig({ baseDir: '/opt/oc-test' });
   assert.match(defaultCfg.gateway.auth.token, /^st-oc-[A-Za-z0-9_-]{24}$/);
@@ -827,4 +828,152 @@ test('setup helpers enforce exact OpenClaw Node range, port/proxy sanitization, 
   const npmInv = resolveBundledNpmInvocation(process.execPath);
   assert.equal(typeof npmInv.command, 'string');
   assert.equal(isDirectModuleExecution(process.execPath.toLowerCase(), process.execPath.toUpperCase()), process.platform === 'win32');
+});
+
+test('isGoogleInteractionsPayload strictly rejects OpenAI / Azure / Copilot Responses API payloads despite shared input/store/stream keys', () => {
+  const openAiResponsesPayload = {
+    model: 'gpt-5.4',
+    instructions: 'You are a helpful assistant.',
+    input: [{ role: 'user', content: [{ type: 'input_text', text: 'Hello' }] }],
+    store: false,
+    stream: true,
+    prompt_cache_key: 'sess_123',
+  };
+  assert.equal(
+    isGoogleInteractionsPayload(openAiResponsesPayload, { provider: 'openai' }),
+    false
+  );
+
+  // Even without `instructions` (e.g., Azure Responses with `includeSystemPrompt: true`), `role` items reject it
+  const azureResponsesPayload = {
+    model: 'gpt-5.4',
+    input: [{ role: 'user', content: 'Hi' }],
+    store: false,
+    stream: true,
+  };
+  assert.equal(
+    isGoogleInteractionsPayload(azureResponsesPayload, { provider: 'azure-openai' }),
+    false
+  );
+
+  // Real Google Interactions payload IS accepted
+  const googleInteractionsPayload = {
+    model: 'gemini-4-carbon',
+    input: [{ type: 'user_input', content: [{ type: 'text', text: 'Hi' }] }],
+    store: false,
+    stream: true,
+  };
+  assert.equal(
+    isGoogleInteractionsPayload(googleInteractionsPayload, { provider: 'google' }),
+    true
+  );
+});
+
+test('empty trailing User: guard or empty Tool:call_id: result never leaks literal role tags into unfolded turns', () => {
+  const packedWithEmptyTailGuard = [
+    '[Chat messages since your last reply - for context]',
+    'User: Hello there!',
+    'Assistant: General Kenobi!',
+    '',
+    '[Current message - respond to this]',
+    'User: ',
+  ].join('\n');
+
+  const steps1 = unfoldPackedInteractionsInput([
+    { type: 'user_input', content: [{ type: 'text', text: packedWithEmptyTailGuard }] },
+  ]);
+  assert.deepEqual(steps1, [
+    { type: 'user_input', content: [{ type: 'text', text: 'Hello there!' }] },
+    { type: 'model_output', content: [{ type: 'text', text: 'General Kenobi!' }] },
+  ]);
+
+  const packedWithEmptyToolTail = [
+    '[Chat messages since your last reply - for context]',
+    'User: Run check.',
+    '',
+    '[Current message - respond to this]',
+    'Tool:call_abc123: ',
+  ].join('\n');
+
+  const steps2 = unfoldPackedInteractionsInput([
+    { type: 'user_input', content: [{ type: 'text', text: packedWithEmptyToolTail }] },
+  ]);
+  assert.deepEqual(steps2, [
+    { type: 'user_input', content: [{ type: 'text', text: 'Run check.' }] },
+  ]);
+});
+
+test('interleaved multimodal [text, image, text] & [image, packedHistory, image] order is preserved across all 3 transports', () => {
+  const img1 = { type: 'image', mime_type: 'image/png', data: 'IMG1' };
+  const img2 = { type: 'image', mime_type: 'image/png', data: 'IMG2' };
+
+  // 1. Single-turn interleaved `[text, image, text]` across Interactions, Gemini & OpenAI
+  const interSingle = unfoldPackedInteractionsInput([
+    {
+      type: 'user_input',
+      content: [
+        { type: 'text', text: '[Thu 2026-12-03 17:24 UTC] Compare first:' },
+        img1,
+        { type: 'text', text: 'with second:' },
+        img2,
+      ],
+    },
+  ]);
+  assert.deepEqual(interSingle[0].content, [
+    { type: 'text', text: 'Compare first:' },
+    img1,
+    { type: 'text', text: 'with second:' },
+    img2,
+  ]);
+
+  const oaImg1 = { type: 'image_url', image_url: { url: 'data:image/png;base64,1' } };
+  const oaImg2 = { type: 'image_url', image_url: { url: 'data:image/png;base64,2' } };
+  const oaSingle = unfoldPackedOpenAiMessages([
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Before image' },
+        oaImg1,
+        { type: 'text', text: 'Between images' },
+        oaImg2,
+      ],
+    },
+  ]);
+  assert.deepEqual(oaSingle.cleanedMessages[0].content, [
+    { type: 'text', text: 'Before image' },
+    oaImg1,
+    { type: 'text', text: 'Between images' },
+    oaImg2,
+  ]);
+
+  // 2. Multi-turn `[leadingImage, packedHistory, trailingImage]` keeps leading before & trailing after!
+  const packed = [
+    '[Chat messages since your last reply - for context]',
+    'Assistant: Greeting.',
+    '',
+    '[Current message - respond to this]',
+    'User: Describe both.',
+  ].join('\n');
+  const interMulti = unfoldPackedInteractionsInput([
+    {
+      type: 'user_input',
+      content: [img1, { type: 'text', text: packed }, img2],
+    },
+  ]);
+  assert.deepEqual(interMulti[2].content, [
+    img1,
+    { type: 'text', text: 'Describe both.' },
+    img2,
+  ]);
+});
+
+test('setup.sh avoids Bash 4+ ${VAR,,} syntax for macOS Bash 3.2 compatibility and HTTP proxy clears stale ALL_PROXY', () => {
+  const setupSh = fs.readFileSync(path.resolve('setup.sh'), 'utf8');
+  assert.equal(/\$\{[A-Za-z0-9_]+,,\}/.test(setupSh), false, 'setup.sh must not use Bash 4+ ${VAR,,} syntax');
+
+  const envWithStaleSocks = { ALL_PROXY: 'socks5://127.0.0.1:9999', all_proxy: 'socks5://127.0.0.1:9999' };
+  const httpProxyEnv = buildSanitizedProxyEnv(envWithStaleSocks, 'http://127.0.0.1:10808');
+  assert.equal(httpProxyEnv.HTTP_PROXY, 'http://127.0.0.1:10808');
+  assert.equal('ALL_PROXY' in httpProxyEnv, false);
+  assert.equal('all_proxy' in httpProxyEnv, false);
 });

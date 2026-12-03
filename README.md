@@ -4,7 +4,7 @@
 
 **Zero-Overhead SillyTavern (OpenAI-Compatible) Passthrough Plugin & One-Click Portable Gateway Kit for OpenClaw (`Google AI Ultra Plan`)**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.6-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.6)
+[![Version](https://img.shields.io/badge/Version-v1.0.7-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.7)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -48,7 +48,7 @@ No pre-installed Node.js or global CLI required! If your system does not have a 
   chmod +x setup.sh && ./setup.sh
   ```
 
-The wizard supports **English / 日本語 / 简体中文**, verifies the official Node.js `SHASUMS256.txt` SHA-256 checksum when downloading a portable runtime, auto-detects local HTTP proxies (such as `7890`, `10808`, or `"none"` for direct connection), installs the verified `openclaw@~2026.12.1` release locally into `./app` (pass `--latest` if you explicitly want bleeding-edge), and generates `./state/openclaw.json` with a unique cryptographically random local API token (`st-oc-...`) plus four launcher scripts.
+The wizard supports **English / 日本語 / 简体中文**, verifies the official Node.js `SHASUMS256.txt` SHA-256 checksum when downloading a portable runtime, auto-detects local HTTP proxies (such as `7890`, `10808`, or `"none"` for direct connection), installs the exact verified `openclaw@2026.12.1` release locally into `./app` (pass `--latest` if you explicitly want bleeding-edge), and generates `./state/openclaw.json` (`0600` permissions on POSIX; never upload `./state` to cloud sync or public repos) with a unique cryptographically random local API token (`st-oc-...`) plus four launcher scripts.
 
 ### 2. Sign In with Google AI Ultra
 

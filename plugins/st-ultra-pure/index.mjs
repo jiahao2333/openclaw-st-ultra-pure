@@ -115,6 +115,43 @@ export function isGoogleVideoSlotPlaceholder(part) {
   return isRecord(part) && part.text === GOOGLE_VIDEO_SLOT_OMISSION;
 }
 
+/**
+ * Distinguish Google Interactions API (`/v1beta/interactions`) from OpenAI / Azure / Copilot Responses API,
+ * both of which share `{ model: string, input: Array, store: boolean, stream: boolean }` at the top level.
+ */
+export function isGoogleInteractionsPayload(origPayload, event) {
+  if (
+    !isRecord(origPayload) ||
+    !Array.isArray(origPayload.input) ||
+    typeof origPayload.model !== 'string' ||
+    typeof origPayload.store !== 'boolean' ||
+    typeof origPayload.stream !== 'boolean'
+  ) {
+    return false;
+  }
+  // OpenAI Responses API uses `instructions` / `prompt_cache_key` and `{ role, content }` input items
+  if ('instructions' in origPayload || 'prompt_cache_key' in origPayload) {
+    return false;
+  }
+  if (origPayload.input.some(item => isRecord(item) && typeof item.role === 'string')) {
+    return false;
+  }
+  if (
+    'system_instruction' in origPayload ||
+    'generation_config' in origPayload ||
+    origPayload.input.some(
+      item =>
+        isRecord(item) &&
+        (item.type === 'user_input' ||
+          item.type === 'model_output' ||
+          item.type === 'function_result')
+    )
+  ) {
+    return true;
+  }
+  return String(event?.provider ?? '').toLowerCase().startsWith('google');
+}
+
 function shouldInterceptContext(ctx, cfg) {
   if (cfg.enabled === false) return false;
   const agentId = String(ctx?.agentId ?? '').toLowerCase();
@@ -417,12 +454,14 @@ export function parsePackedHistoryTurns(combinedText) {
   }
 
   if (currentSection.trim()) {
-    const curMatch = currentSection.match(/^(User|Assistant|Tool(?::[A-Za-z0-9_.:-]+)?): ([\s\S]*)$/);
+    // Allow optional space after `:` on `currentSection` so empty trailing `User:` or `Tool:id:`
+    // (whose trailing space was trimmed by outer `stripOpenClawInboundMeta`) never leaks literal `"User:"`!
+    const curMatch = currentSection.match(/^(User|Assistant|Tool(?::[A-Za-z0-9_.:-]+)?):(?: ([\s\S]*))?$/);
     if (curMatch) {
       const tag = curMatch[1];
       const isAssistant = tag === 'Assistant';
       const body = curMatch[2] ?? '';
-      const rawCurrent = tag.startsWith('Tool') ? (body ? `[${tag}] ${body}` : `[${tag}]`) : body;
+      const rawCurrent = tag.startsWith('Tool') ? (body ? `[${tag}] ${body}` : '') : body;
       const cleanedCurrent = stripOpenClawInboundMeta(rawCurrent, {
         stripLeadingTimestamp: !isAssistant,
       });
@@ -537,18 +576,24 @@ export function unfoldPackedGeminiContents(contents, unfoldHistory = true, first
   }
 
   const textParts = [];
-  const otherParts = [];
+  const leadingOtherParts = [];
+  const trailingOtherParts = [];
+  let sawPackableText = false;
   for (const p of lastTurn.parts) {
     if (isRecord(p) && typeof p.text === 'string' && !p.thought && !isGoogleVideoSlotPlaceholder(p)) {
       textParts.push(p.text);
+      sawPackableText = true;
+    } else if (!sawPackableText) {
+      leadingOtherParts.push(p);
     } else {
-      otherParts.push(p);
+      trailingOtherParts.push(p);
     }
   }
   if (textParts.length === 0) return sanitized;
 
   const parsedTurns = parsePackedHistoryTurns(textParts.join('\n'));
   if (!parsedTurns) {
+    // Non-packed turn: `sanitized` already preserves exact interleaved `[text, image, text]` positions!
     return sanitized;
   }
 
@@ -562,14 +607,14 @@ export function unfoldPackedGeminiContents(contents, unfoldHistory = true, first
 
   const finalContents = normalizeAlternatingGeminiContents(expanded, firstTurnPlaceholder);
 
-  if (otherParts.length > 0) {
+  if (leadingOtherParts.length > 0 || trailingOtherParts.length > 0) {
     const tail = finalContents[finalContents.length - 1];
     if (tail && tail.role === 'user' && Array.isArray(tail.parts)) {
-      tail.parts.push(...otherParts);
+      tail.parts = [...leadingOtherParts, ...tail.parts, ...trailingOtherParts];
     } else {
       finalContents.push({
         role: 'user',
-        parts: [...otherParts],
+        parts: [...leadingOtherParts, ...trailingOtherParts],
       });
     }
   }
@@ -666,18 +711,24 @@ export function unfoldPackedInteractionsInput(input, unfoldHistory = true, first
   }
 
   const textItems = [];
-  const otherItems = [];
+  const leadingOtherItems = [];
+  const trailingOtherItems = [];
+  let sawPackableText = false;
   for (const item of lastStep.content) {
     if (isRecord(item) && item.type === 'text' && typeof item.text === 'string' && !isGoogleVideoSlotPlaceholder(item)) {
       textItems.push(item.text);
+      sawPackableText = true;
+    } else if (!sawPackableText) {
+      leadingOtherItems.push(item);
     } else {
-      otherItems.push(item);
+      trailingOtherItems.push(item);
     }
   }
   if (textItems.length === 0) return sanitized;
 
   const parsedTurns = parsePackedHistoryTurns(textItems.join('\n'));
   if (!parsedTurns) {
+    // Non-packed step: `sanitized` already preserves exact interleaved `[text, image, text]` order!
     return sanitized;
   }
 
@@ -691,14 +742,14 @@ export function unfoldPackedInteractionsInput(input, unfoldHistory = true, first
 
   const finalSteps = normalizeAlternatingInteractionsSteps(expanded, firstTurnPlaceholder);
 
-  if (otherItems.length > 0) {
+  if (leadingOtherItems.length > 0 || trailingOtherItems.length > 0) {
     const tail = finalSteps[finalSteps.length - 1];
     if (tail && tail.type === 'user_input' && Array.isArray(tail.content)) {
-      tail.content.push(...otherItems);
+      tail.content = [...leadingOtherItems, ...tail.content, ...trailingOtherItems];
     } else {
       finalSteps.push({
         type: 'user_input',
-        content: [...otherItems],
+        content: [...leadingOtherItems, ...trailingOtherItems],
       });
     }
   }
@@ -805,19 +856,27 @@ export function unfoldPackedOpenAiMessages(messages, cfg = {}) {
         }
         pushOrMergeMessage({ ...msg, content: stripped });
       } else if (Array.isArray(msg.content)) {
+        const orderedBlocks = [];
         const textBlocks = [];
-        const mediaBlocks = [];
+        const leadingMedia = [];
+        const trailingMedia = [];
+        let sawText = false;
         for (const part of msg.content) {
           if (isRecord(part) && (part.type === 'text' || part.type === 'input_text') && typeof part.text === 'string') {
             const cleaned = stripOpenClawInboundMeta(part.text, { stripLeadingTimestamp: !isAssistant });
             if (cleaned) {
-              textBlocks.push({ ...part, text: cleaned });
+              const nextPart = { ...part, text: cleaned };
+              orderedBlocks.push(nextPart);
+              textBlocks.push(nextPart);
+              sawText = true;
             }
           } else if (isRecord(part)) {
-            mediaBlocks.push(part);
+            orderedBlocks.push(part);
+            if (!sawText) leadingMedia.push(part);
+            else trailingMedia.push(part);
           }
         }
-        if (textBlocks.length === 0 && mediaBlocks.length === 0) continue;
+        if (orderedBlocks.length === 0) continue;
 
         if (!isAssistant && unfoldHistory && textBlocks.length > 0) {
           const parsed = parsePackedHistoryTurns(textBlocks.map(b => b.text).join('\n'));
@@ -825,22 +884,23 @@ export function unfoldPackedOpenAiMessages(messages, cfg = {}) {
             for (let i = 0; i < parsed.length; i++) {
               const t = parsed[i];
               const isLast = i === parsed.length - 1;
-              if (isLast && mediaBlocks.length > 0 && t.role === 'user') {
+              if (isLast && (leadingMedia.length > 0 || trailingMedia.length > 0) && t.role === 'user') {
                 cleanedMessages.push({
                   role: 'user',
-                  content: [{ type: 'text', text: t.text }, ...mediaBlocks],
+                  content: [...leadingMedia, { type: 'text', text: t.text }, ...trailingMedia],
                 });
               } else {
                 pushOrMergeMessage({ role: t.role, content: t.text });
               }
             }
-            if (mediaBlocks.length > 0 && parsed[parsed.length - 1].role !== 'user') {
-              cleanedMessages.push({ role: 'user', content: [...mediaBlocks] });
+            if ((leadingMedia.length > 0 || trailingMedia.length > 0) && parsed[parsed.length - 1].role !== 'user') {
+              cleanedMessages.push({ role: 'user', content: [...leadingMedia, ...trailingMedia] });
             }
             continue;
           }
         }
-        cleanedMessages.push({ ...msg, content: [...textBlocks, ...mediaBlocks] });
+        // Preserve exact original `[text, image, text]` interleaving order!
+        cleanedMessages.push({ ...msg, content: orderedBlocks });
       } else {
         cleanedMessages.push(msg);
       }
@@ -886,12 +946,7 @@ const pluginEntry = {
       const origPayload = event.payload;
 
       // 1. Google Interactions API (`streamGoogleInteractions` / `/v1beta/interactions:createPerUserQuota`)
-      if (
-        Array.isArray(origPayload.input) &&
-        typeof origPayload.model === 'string' &&
-        typeof origPayload.store === 'boolean' &&
-        typeof origPayload.stream === 'boolean'
-      ) {
+      if (isGoogleInteractionsPayload(origPayload, event)) {
         const rawSys = typeof origPayload.system_instruction === 'string' ? origPayload.system_instruction : '';
         const pureSys = extractPureTavernSystemPrompt(rawSys, cfg.customSystemPrompt);
 

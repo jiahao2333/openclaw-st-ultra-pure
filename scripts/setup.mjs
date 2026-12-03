@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
 
-export const VERIFIED_OPENCLAW_SPEC = 'openclaw@~2026.12.1';
+export const VERIFIED_OPENCLAW_SPEC = 'openclaw@2026.12.1';
 
 export const BUILTIN_TOOL_DENYLIST = [
   'group:openclaw',
@@ -98,6 +98,13 @@ export function buildSanitizedProxyEnv(baseEnv, proxyUrl) {
     env.http_proxy = cleanProxy;
     env.HTTPS_PROXY = cleanProxy;
     env.https_proxy = cleanProxy;
+    if (/^socks5h?:\/\//i.test(cleanProxy)) {
+      env.ALL_PROXY = cleanProxy;
+      env.all_proxy = cleanProxy;
+    } else {
+      delete env.ALL_PROXY;
+      delete env.all_proxy;
+    }
     env.npm_config_proxy = cleanProxy;
     env.npm_config_https_proxy = cleanProxy;
   }
@@ -518,8 +525,8 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token, proxyUrl = '
 export function writeLauncherScripts({ baseDir, port, lang = 'en', platform = process.platform }) {
   const safePort = parseListenPort(port, 18789);
   const stateDir = path.join(baseDir, 'state');
-  fs.mkdirSync(stateDir, { recursive: true });
-  fs.writeFileSync(path.join(stateDir, '.ui-lang'), `${lang}\n`, 'utf8');
+  fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(stateDir, '.ui-lang'), `${lang}\n`, { encoding: 'utf8', mode: 0o600 });
 
   if (platform === 'win32') {
     const buildWinCmd = (mode, pauseAfter = true, customTitle = '') => {
@@ -674,8 +681,15 @@ async function runInteractiveWizard() {
     }
 
     fs.mkdirSync(appDir, { recursive: true });
-    fs.mkdirSync(stateDir, { recursive: true });
+    fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(workspaceDir, { recursive: true });
+    if (!IS_WIN) {
+      try {
+        fs.chmodSync(stateDir, 0o700);
+      } catch {
+        /* ignore */
+      }
+    }
 
     const appPkgPath = path.join(appDir, 'package.json');
     if (!fs.existsSync(appPkgPath)) {
@@ -710,7 +724,15 @@ async function runInteractiveWizard() {
 
     console.log(`[*] ${t.writingCfg}`);
     const cfg = buildOpenClawConfig({ baseDir, port, token, proxyUrl });
-    fs.writeFileSync(path.join(stateDir, 'openclaw.json'), JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+    const outCfgPath = path.join(stateDir, 'openclaw.json');
+    fs.writeFileSync(outCfgPath, JSON.stringify(cfg, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    if (!IS_WIN) {
+      try {
+        fs.chmodSync(outCfgPath, 0o600);
+      } catch {
+        /* ignore */
+      }
+    }
     writeLauncherScripts({ baseDir, port, lang });
 
     console.log('\n============================================================================');
