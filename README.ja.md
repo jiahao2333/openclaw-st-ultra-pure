@@ -4,7 +4,7 @@
 
 **SillyTavern 向け OpenClaw（Google AI Ultra プラン対応）ゼロオーバーヘッド透過プロキシプラグイン＆ワンクリック構築キット**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.5-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.5)
+[![Version](https://img.shields.io/badge/Version-v1.0.6-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.6)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -38,7 +38,7 @@ OpenClaw は **Google AI Ultra** サブスクリプションアカウントで�
 
 ## クイックスタート（方法 A：ワンクリックポータブル導入 — 推奨）
 
-Node.js が未インストール、または古いバージョンでも心配ありません！システムに Node.js `>= 24.16.0` が見つからない場合、ブートストラップが自動的にポータブル版 `Node v24.23.0` を `./runtime/node` にダウンロードし、PC のグローバル環境を一切汚さずに構築します。
+Node.js が未インストール、または非対応バージョンでも心配ありません！システムに互換 Node.js（`>=24.16.0 <25 || >=26.1.0`）が見つからない場合、ブートストラップが自動的にポータブル版 `Node v24.23.0` を SHA-256 検証付きで `./runtime/node` にダウンロードし、PC のグローバル環境を一切汚さずに構築します。
 
 ### ステップ 1：セットアップウィザードの実行
 

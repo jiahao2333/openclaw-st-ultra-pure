@@ -21,6 +21,9 @@
       }
     }
   },
+  "browser": {
+    "enabled": false
+  },
   "memory": {
     "citations": "off",
     "search": {
@@ -44,6 +47,11 @@
       "group:nodes",
       "group:agents",
       "group:media",
+      "bundle-mcp",
+      "bundle-lsp",
+      "tool_search",
+      "tool_describe",
+      "dispatch_action",
       "transcripts",
       "search",
       "find",
@@ -203,6 +211,9 @@
     }
   },
   "plugins": {
+    "slots": {
+      "memory": "none"
+    },
     "load": {
       "paths": [
         "/ABSOLUTE/PATH/TO/plugins/st-ultra-pure"

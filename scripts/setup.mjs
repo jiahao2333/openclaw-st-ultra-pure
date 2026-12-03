@@ -13,10 +13,6 @@ const IS_WIN = process.platform === 'win32';
 
 export const VERIFIED_OPENCLAW_SPEC = 'openclaw@~2026.12.1';
 
-export function generateRandomApiToken() {
-  return `st-oc-${crypto.randomBytes(18).toString('base64url')}`;
-}
-
 export const BUILTIN_TOOL_DENYLIST = [
   'group:openclaw',
   'group:plugins',
@@ -31,6 +27,11 @@ export const BUILTIN_TOOL_DENYLIST = [
   'group:nodes',
   'group:agents',
   'group:media',
+  'bundle-mcp',
+  'bundle-lsp',
+  'tool_search',
+  'tool_describe',
+  'dispatch_action',
   'transcripts',
   'search',
   'find',
@@ -40,6 +41,103 @@ export const BUILTIN_TOOL_DENYLIST = [
   'github_search',
   'structured_output',
 ];
+
+export function generateRandomApiToken() {
+  return `st-oc-${crypto.randomBytes(18).toString('base64url')}`;
+}
+
+/**
+ * Matches OpenClaw 2026.12+ exact `engines.node` requirement: `>=24.16.0 <25 || >=26.1.0`
+ * (rejects v25.x, v26.0.x, and pre-release builds due to `node:sqlite` incompatibilities).
+ */
+export function isSupportedNodeVersion(versionStr) {
+  const m = String(versionStr ?? '')
+    .trim()
+    .match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const maj = Number(m[1]);
+  const min = Number(m[2]);
+  if (maj === 24 && min >= 16) return true;
+  if (maj === 26 && min >= 1) return true;
+  if (maj > 26) return true;
+  return false;
+}
+
+export function parseListenPort(raw, fallback = 18789) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const num = Number(String(raw).trim());
+  if (!Number.isInteger(num) || num < 1 || num > 65535) return fallback;
+  return num;
+}
+
+export function normalizeProxyInput(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s || s.toLowerCase() === 'none' || s.toLowerCase() === 'direct') return '';
+  if (/^https?:\/\//i.test(s) || /^socks5h?:\/\//i.test(s)) return s;
+  if (/^[A-Za-z0-9._-]+:\d{1,5}$/.test(s)) return `http://${s}`;
+  return s;
+}
+
+export function buildSanitizedProxyEnv(baseEnv, proxyUrl) {
+  const env = { ...baseEnv };
+  const cleanProxy = normalizeProxyInput(proxyUrl);
+  const proxyKeys = [
+    'HTTP_PROXY',
+    'http_proxy',
+    'HTTPS_PROXY',
+    'https_proxy',
+    'ALL_PROXY',
+    'all_proxy',
+    'npm_config_proxy',
+    'npm_config_https_proxy',
+  ];
+  if (!cleanProxy) {
+    for (const k of proxyKeys) delete env[k];
+  } else {
+    env.HTTP_PROXY = cleanProxy;
+    env.http_proxy = cleanProxy;
+    env.HTTPS_PROXY = cleanProxy;
+    env.https_proxy = cleanProxy;
+    env.npm_config_proxy = cleanProxy;
+    env.npm_config_https_proxy = cleanProxy;
+  }
+  env.NO_PROXY = 'localhost,127.0.0.1,::1';
+  env.no_proxy = 'localhost,127.0.0.1,::1';
+  return env;
+}
+
+/**
+ * Locate `npm-cli.js` bundled next to the active `node` binary so we can invoke npm via
+ * `spawnSync(process.execPath, [npmCliJs, ...], { shell: false })`—eliminating Windows `[DEP0190]`
+ * deprecation warnings and special-character (`&`, `(`, `)`) path injection hazards.
+ */
+export function resolveBundledNpmInvocation(nodeExecPath = process.execPath) {
+  const nodeDir = path.dirname(nodeExecPath);
+  const candidates = [
+    path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      return { command: nodeExecPath, prefixArgs: [c], shell: false };
+    }
+  }
+  return { command: IS_WIN ? 'npm.cmd' : 'npm', prefixArgs: [], shell: IS_WIN };
+}
+
+export function ensureOpenClawPostinstall(appDir, nodeExecPath = process.execPath, env = process.env) {
+  const ocRoot = path.join(appDir, 'node_modules', 'openclaw');
+  const pendingMarker = path.join(ocRoot, '.openclaw-lifecycle-pending');
+  const postinstallScript = path.join(ocRoot, 'scripts', 'postinstall-bundled-plugins.mjs');
+  if (fs.existsSync(pendingMarker) && fs.existsSync(postinstallScript)) {
+    spawnSync(nodeExecPath, [postinstallScript], {
+      cwd: ocRoot,
+      env,
+      stdio: 'inherit',
+      shell: false,
+    });
+  }
+}
 
 const I18N = {
   en: {
@@ -98,7 +196,7 @@ const I18N = {
   },
 };
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const out = {
     lang: '',
     proxy: undefined,
@@ -109,15 +207,21 @@ function parseCliArgs(argv) {
     latest: false,
     targetDir: REPO_ROOT,
   };
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
     if (arg === '-y' || arg === '--yes') out.yes = true;
     else if (arg === '--skip-install') out.skipInstall = true;
     else if (arg === '--latest') out.latest = true;
     else if (arg.startsWith('--lang=')) out.lang = arg.slice(7).trim().toLowerCase();
+    else if (arg === '--lang' && i + 1 < argv.length) out.lang = argv[++i].trim().toLowerCase();
     else if (arg.startsWith('--proxy=')) out.proxy = arg.slice(8).trim();
-    else if (arg.startsWith('--port=')) out.port = Number(arg.slice(7).trim());
+    else if (arg === '--proxy' && i + 1 < argv.length) out.proxy = argv[++i].trim();
+    else if (arg.startsWith('--port=')) out.port = parseListenPort(arg.slice(7), undefined);
+    else if (arg === '--port' && i + 1 < argv.length) out.port = parseListenPort(argv[++i], undefined);
     else if (arg.startsWith('--token=')) out.token = arg.slice(8).trim();
+    else if (arg === '--token' && i + 1 < argv.length) out.token = argv[++i].trim();
     else if (arg.startsWith('--target-dir=')) out.targetDir = path.resolve(arg.slice(13).trim());
+    else if (arg === '--target-dir' && i + 1 < argv.length) out.targetDir = path.resolve(argv[++i].trim());
   }
   return out;
 }
@@ -148,8 +252,14 @@ function probeLocalPort(port, timeoutMs = 250) {
 }
 
 async function detectDefaultProxy() {
-  const envProxy = (process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '').trim();
-  if (envProxy.startsWith('http://') || envProxy.startsWith('https://')) {
+  const envProxy = normalizeProxyInput(
+    process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy ||
+      ''
+  );
+  if (envProxy) {
     return envProxy;
   }
   const commonPorts = [7890, 7897, 10808, 10809, 1080, 2080];
@@ -161,10 +271,13 @@ async function detectDefaultProxy() {
   return 'none';
 }
 
-export function buildOpenClawConfig({ baseDir, port = 18789, token = generateRandomApiToken(), proxyUrl = '' }) {
+export function buildOpenClawConfig({ baseDir, port = 18789, token, proxyUrl = '' }) {
   const normBase = path.resolve(baseDir).replace(/\\/g, '/');
   const workspacePath = `${normBase}/workspace-empty`;
   const pluginPath = `${normBase}/plugins/st-ultra-pure`;
+  const safePort = parseListenPort(port, 18789);
+  const safeToken = typeof token === 'string' && token.trim() ? token.trim() : generateRandomApiToken();
+  const safeProxy = normalizeProxyInput(proxyUrl);
 
   return {
     gateway: {
@@ -172,11 +285,11 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = generateRan
       resources: {
         profile: 'lean',
       },
-      port,
+      port: safePort,
       bind: 'loopback',
       auth: {
         mode: 'token',
-        token,
+        token: safeToken,
       },
       uploads: {
         enabled: true,
@@ -189,15 +302,18 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = generateRan
         },
       },
     },
-    ...(proxyUrl && proxyUrl.toLowerCase() !== 'none'
+    ...(safeProxy
       ? {
           proxy: {
             enabled: true,
-            proxyUrl,
+            proxyUrl: safeProxy,
             loopbackMode: 'gateway-only',
           },
         }
       : {}),
+    browser: {
+      enabled: false,
+    },
     telemetry: {
       enabled: false,
     },
@@ -251,6 +367,7 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = generateRan
       entries: {
         main: {
           name: 'OpenClaw Control UI Main',
+          workspace: workspacePath,
           model: 'google/gemini-4-carbon',
           thinkingDefault: 'medium',
         },
@@ -362,6 +479,9 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = generateRan
       },
     },
     plugins: {
+      slots: {
+        memory: 'none',
+      },
       load: {
         paths: [pluginPath],
       },
@@ -391,11 +511,12 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = generateRan
 }
 
 /**
- * Generate 100% pure-ASCII + CRLF `.cmd` wrappers on Windows (or `.sh` on macOS/Linux)
- * that delegate all localized UTF-8 output and execution to `scripts/launcher.mjs`.
- * This completely eliminates Windows `cmd.exe` GBK/Shift-JIS multi-byte offset corruption!
+ * Generate 100% pure-ASCII + CRLF `.cmd` wrappers on Windows (using `goto` labels rather than
+ * parenthesized `if (...)` blocks so directory paths or `%*` arguments containing `)` never break `cmd.exe`)
+ * or `.sh` wrappers on macOS/Linux.
  */
 export function writeLauncherScripts({ baseDir, port, lang = 'en', platform = process.platform }) {
+  const safePort = parseListenPort(port, 18789);
   const stateDir = path.join(baseDir, 'state');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.ui-lang'), `${lang}\n`, 'utf8');
@@ -406,12 +527,16 @@ export function writeLauncherScripts({ baseDir, port, lang = 'en', platform = pr
         '@echo off',
         'chcp 65001 >nul',
         ...(customTitle ? [`title ${customTitle}`] : []),
-        'if exist "%~dp0runtime\\node\\node.exe" (',
-        `  "%~dp0runtime\\node\\node.exe" "%~dp0scripts\\launcher.mjs" ${mode} %*`,
-        ') else (',
-        `  node "%~dp0scripts\\launcher.mjs" ${mode} %*`,
-        ')',
+        'if exist "%~dp0runtime\\node\\node.exe" goto :portable',
+        `node "%~dp0scripts\\launcher.mjs" ${mode} %*`,
+        'set "OC_EXIT=%ERRORLEVEL%"',
+        'goto :done',
+        ':portable',
+        `"%~dp0runtime\\node\\node.exe" "%~dp0scripts\\launcher.mjs" ${mode} %*`,
+        'set "OC_EXIT=%ERRORLEVEL%"',
+        ':done',
         ...(pauseAfter ? ['echo.', 'pause'] : []),
+        'exit /b %OC_EXIT%',
         '',
       ];
       return lines.join('\r\n');
@@ -420,7 +545,7 @@ export function writeLauncherScripts({ baseDir, port, lang = 'en', platform = pr
     fs.writeFileSync(path.join(baseDir, '1_Login_Google_Ultra.cmd'), buildWinCmd('login', true), 'ascii');
     fs.writeFileSync(
       path.join(baseDir, '2_Start_ST_Gateway.cmd'),
-      buildWinCmd('gateway', true, `OpenClaw ST Pure Gateway (127.0.0.1:${port})`),
+      buildWinCmd('gateway', true, `OpenClaw ST Pure Gateway 127.0.0.1:${safePort}`),
       'ascii'
     );
     fs.writeFileSync(path.join(baseDir, '3_Open_Control_UI.cmd'), buildWinCmd('dashboard', true), 'ascii');
@@ -450,7 +575,26 @@ export function writeLauncherScripts({ baseDir, port, lang = 'en', platform = pr
   }
 }
 
+export function isDirectModuleExecution(argv1 = process.argv[1], moduleFilename = __filename) {
+  if (!argv1) return false;
+  try {
+    const a = fs.realpathSync(path.resolve(argv1));
+    const b = fs.realpathSync(path.resolve(moduleFilename));
+    return IS_WIN ? a.toLowerCase() === b.toLowerCase() : a === b;
+  } catch {
+    const a = path.resolve(argv1);
+    const b = path.resolve(moduleFilename);
+    return IS_WIN ? a.toLowerCase() === b.toLowerCase() : a === b;
+  }
+}
+
 async function runInteractiveWizard() {
+  if (!isSupportedNodeVersion(process.version)) {
+    throw new Error(
+      `Unsupported Node.js runtime ${process.version}. OpenClaw requires Node.js >=24.16.0 <25 || >=26.1.0.`
+    );
+  }
+
   const args = parseCliArgs(process.argv.slice(2));
   const rl = !args.yes && process.stdin.isTTY ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
 
@@ -486,13 +630,13 @@ async function runInteractiveWizard() {
         proxyUrl = detectedProxy;
       }
     }
-    if (proxyUrl.toLowerCase() === 'none') proxyUrl = '';
+    proxyUrl = normalizeProxyInput(proxyUrl);
 
     let port = args.port;
-    if (!port || !Number.isInteger(port) || port < 1 || port > 65535) {
+    if (!port) {
       if (rl) {
         const ans = (await rl.question(`${t.askPort} [18789]: `)).trim();
-        port = ans ? Number(ans) : 18789;
+        port = parseListenPort(ans, 18789);
       } else {
         port = 18789;
       }
@@ -544,26 +688,23 @@ async function runInteractiveWizard() {
 
     if (!args.skipInstall) {
       const ocEntry = path.join(appDir, 'node_modules', 'openclaw', 'openclaw.mjs');
+      const installEnv = buildSanitizedProxyEnv(process.env, proxyUrl);
       if (!fs.existsSync(ocEntry) || args.latest) {
         const pkgSpec = args.latest ? 'openclaw@latest' : VERIFIED_OPENCLAW_SPEC;
         console.log(`\n[*] ${t.installing}`);
-        const npmCmd = IS_WIN ? 'npm.cmd' : 'npm';
-        const env = { ...process.env };
-        if (proxyUrl) {
-          env.HTTP_PROXY = proxyUrl;
-          env.HTTPS_PROXY = proxyUrl;
-          env.npm_config_proxy = proxyUrl;
-          env.npm_config_https_proxy = proxyUrl;
-        }
+        const npmInvoke = resolveBundledNpmInvocation(process.execPath);
         const res = spawnSync(
-          npmCmd,
-          ['install', pkgSpec, '--no-audit', '--no-fund'],
-          { cwd: appDir, env, stdio: 'inherit', shell: IS_WIN }
+          npmInvoke.command,
+          [...npmInvoke.prefixArgs, 'install', pkgSpec, '--no-audit', '--no-fund'],
+          { cwd: appDir, env: installEnv, stdio: 'inherit', shell: npmInvoke.shell }
         );
         if (res.status !== 0) {
           throw new Error(`npm install ${pkgSpec} exited with status ${res.status}`);
         }
+        ensureOpenClawPostinstall(appDir, process.execPath, installEnv);
         console.log(`[+] ${t.installedOk}`);
+      } else {
+        ensureOpenClawPostinstall(appDir, process.execPath, installEnv);
       }
     }
 
@@ -587,7 +728,7 @@ async function runInteractiveWizard() {
   }
 }
 
-if (path.resolve(process.argv[1] || '') === __filename) {
+if (isDirectModuleExecution()) {
   runInteractiveWizard().catch(err => {
     console.error('[Setup Error]', err.message || err);
     process.exit(1);

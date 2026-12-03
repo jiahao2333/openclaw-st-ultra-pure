@@ -6,18 +6,19 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $PortableNodeDir = Join-Path $RepoRoot 'runtime\node'
 $PortableNodeExe = Join-Path $PortableNodeDir 'node.exe'
 $TargetNodeVersion = 'v24.23.0'
 
+# Exact OpenClaw 2026.12+ engine requirement: >=24.16.0 <25 || >=26.1.0 (excludes v25.x, v26.0.x, and pre-releases)
 function Test-NodeCompatible([string]$ExePath) {
   try {
     $ver = (& $ExePath -v 2>$null).Trim()
-    if ($ver -match '^v(\d+)\.(\d+)\.(\d+)') {
+    if ($ver -match '^v(\d+)\.(\d+)\.(\d+)$') {
       $maj = [int]$Matches[1]
       $min = [int]$Matches[2]
-      if (($maj -eq 24 -and $min -ge 16) -or ($maj -ge 26)) {
+      if (($maj -eq 24 -and $min -ge 16) -or ($maj -eq 26 -and $min -ge 1) -or ($maj -gt 26)) {
         return $true
       }
     }
@@ -25,8 +26,29 @@ function Test-NodeCompatible([string]$ExePath) {
   return $false
 }
 
+function Resolve-BootstrapProxy([string[]]$CliArgs) {
+  $cliProxy = $null
+  for ($i = 0; $i -lt $CliArgs.Count; $i++) {
+    $a = $CliArgs[$i]
+    if ($a -like '--proxy=*') {
+      $cliProxy = $a.Substring(8).Trim()
+    } elseif ($a -eq '--proxy' -and ($i + 1) -lt $CliArgs.Count) {
+      $cliProxy = $CliArgs[$i + 1].Trim()
+      $i++
+    }
+  }
+  if ($null -ne $cliProxy) {
+    if ($cliProxy -ieq 'none' -or $cliProxy -ieq 'direct' -or $cliProxy -eq '') { return 'none' }
+    if ($cliProxy -notmatch '^[a-zA-Z0-9]+://') { return "http://$cliProxy" }
+    return $cliProxy
+  }
+  $envP = ($env:HTTPS_PROXY, $env:HTTP_PROXY | Where-Object { $_ } | Select-Object -First 1)
+  if ($envP) { return $envP.Trim() }
+  return ''
+}
+
 $SelectedNode = $null
-if (Test-Path $PortableNodeExe) {
+if (Test-Path -LiteralPath $PortableNodeExe) {
   if (Test-NodeCompatible $PortableNodeExe) {
     $SelectedNode = $PortableNodeExe
   }
@@ -50,46 +72,54 @@ if (-not $SelectedNode) {
   $zipPath = Join-Path $runtimeBase $zipName
   $shaFile = Join-Path $runtimeBase 'SHASUMS256.txt'
 
-  Write-Host "[Bootstrap] OpenClaw requires Node.js >= 24.16.0." -ForegroundColor Cyan
+  $bootProxy = Resolve-BootstrapProxy $ForwardArgs
+  $curlProxyArgs = @()
+  if ($bootProxy -eq 'none') {
+    $curlProxyArgs = @('--noproxy', '*')
+  } elseif ($bootProxy) {
+    $curlProxyArgs = @('--proxy', $bootProxy)
+  }
+
+  Write-Host "[Bootstrap] OpenClaw requires Node.js >=24.16.0 <25 || >=26.1.0." -ForegroundColor Cyan
   Write-Host "[Bootstrap] Downloading portable Node.js $TargetNodeVersion ($arch) into ./runtime/node ..." -ForegroundColor Cyan
-  & curl.exe -fL --retry 3 -o $zipPath $url
+  & curl.exe -fL --retry 3 @curlProxyArgs -o $zipPath $url
   if ($LASTEXITCODE -ne 0) {
     throw "Failed to download portable Node.js from $url"
   }
 
   Write-Host "[Bootstrap] Verifying official Node.js SHA-256 checksum ..." -ForegroundColor Cyan
-  & curl.exe -fsSL --retry 3 -o $shaFile $shaUrl
-  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $shaFile)) {
-    Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+  & curl.exe -fsSL --retry 3 @curlProxyArgs -o $shaFile $shaUrl
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shaFile)) {
+    Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
     throw "Failed to download official checksum file from $shaUrl"
   }
   $expectedHash = $null
-  foreach ($line in (Get-Content -Path $shaFile -Encoding UTF8)) {
+  foreach ($line in (Get-Content -LiteralPath $shaFile -Encoding UTF8)) {
     if ($line -match '^([0-9a-fA-F]{64})\s+\*?(\S+)$' -and $Matches[2] -eq $zipName) {
       $expectedHash = $Matches[1].ToLowerInvariant()
       break
     }
   }
-  Remove-Item -Force $shaFile -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $shaFile -Force -ErrorAction SilentlyContinue
   if (-not $expectedHash) {
-    Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
     throw "Could not find official SHA-256 entry for $zipName in $shaUrl"
   }
-  $actualHash = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
+  $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
   if ($actualHash -ne $expectedHash) {
-    Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
     throw "SHA-256 verification failed for $zipName! Expected $expectedHash, got $actualHash"
   }
   Write-Host "[Bootstrap] SHA-256 verified OK ($actualHash)." -ForegroundColor Green
 
   $extractTmp = Join-Path $runtimeBase '_extract_tmp'
-  if (Test-Path $extractTmp) { Remove-Item -Recurse -Force $extractTmp }
-  Expand-Archive -Path $zipPath -DestinationPath $extractTmp -Force
+  if (Test-Path -LiteralPath $extractTmp) { Remove-Item -LiteralPath $extractTmp -Recurse -Force }
+  Expand-Archive -LiteralPath $zipPath -DestinationPath $extractTmp -Force
   $innerFolder = Join-Path $extractTmp "node-$TargetNodeVersion-win-$arch"
-  if (Test-Path $PortableNodeDir) { Remove-Item -Recurse -Force $PortableNodeDir }
-  Move-Item -Path $innerFolder -Destination $PortableNodeDir
-  Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
-  Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $PortableNodeDir) { Remove-Item -LiteralPath $PortableNodeDir -Recurse -Force }
+  Move-Item -LiteralPath $innerFolder -Destination $PortableNodeDir
+  Remove-Item -LiteralPath $extractTmp -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
   $SelectedNode = $PortableNodeExe
   Write-Host "[Bootstrap] Portable Node.js ready: $(& $SelectedNode -v)" -ForegroundColor Green
 }

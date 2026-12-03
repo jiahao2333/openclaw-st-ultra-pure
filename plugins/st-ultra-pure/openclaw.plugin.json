@@ -1,13 +1,16 @@
 {
   "id": "st-ultra-pure",
   "name": "SillyTavern Pure Passthrough",
-  "description": "Strips OpenClaw's built-in ~15k-token agent base prompt, hidden toolSearch tools, and inbound metadata blocks for SillyTavern /v1/chat/completions requests while restoring native multi-turn Gemini contents.",
-  "version": "1.0.5",
+  "description": "Strips OpenClaw's built-in ~15k-token agent base prompt, hidden toolSearch tools, and inbound metadata blocks across Google Interactions, Google Generative AI, and OpenAI transports while restoring native multi-turn SillyTavern history.",
+  "version": "1.0.6",
   "categories": [
     "other"
   ],
   "activation": {
-    "onStartup": true
+    "onStartup": true,
+    "onCapabilities": [
+      "hook"
+    ]
   },
   "configSchema": {
     "type": "object",
@@ -15,26 +18,32 @@
     "properties": {
       "enabled": {
         "type": "boolean",
+        "default": true,
         "description": "Enable zero-base passthrough for SillyTavern requests."
       },
       "interceptAllOpenAiRequests": {
         "type": "boolean",
+        "default": true,
         "description": "Apply passthrough to all /v1/chat/completions requests in addition to st-* agents."
       },
       "unfoldMultiTurnHistory": {
         "type": "boolean",
-        "description": "Unfold OpenClaw's packed history string back into native Gemini user/model message turns."
+        "default": true,
+        "description": "Unfold OpenClaw's packed history string back into native multi-turn message steps."
       },
       "firstTurnPlaceholder": {
         "type": "string",
+        "default": "[Start]",
         "description": "Synthetic leading user message inserted when a SillyTavern chat begins with an assistant greeting (defaults to '[Start]')."
       },
       "customSystemPrompt": {
         "type": "string",
+        "default": "",
         "description": "Optional fallback/prefix system prompt when SillyTavern sends none."
       },
       "debugDumpLastPayload": {
         "type": "boolean",
+        "default": false,
         "description": "Write sanitized metadata of the last transformed model request to OPENCLAW_STATE_DIR/st-last-payload-summary.json."
       }
     }

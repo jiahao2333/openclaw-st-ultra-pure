@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { buildSanitizedProxyEnv, parseListenPort } from './setup.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BASE_DIR = path.resolve(SCRIPT_DIR, '..');
@@ -12,12 +13,6 @@ const portableNode = IS_WIN
   : path.join(BASE_DIR, 'runtime', 'node', 'bin', 'node');
 const nodeBin = fs.existsSync(portableNode) ? portableNode : process.execPath;
 const openclawEntry = path.join(BASE_DIR, 'app', 'node_modules', 'openclaw', 'openclaw.mjs');
-
-if (!fs.existsSync(openclawEntry)) {
-  console.error(`[Error] OpenClaw not installed yet at: ${openclawEntry}`);
-  console.error('Please run setup.cmd (Windows) or ./setup.sh (macOS/Linux) first.');
-  process.exit(1);
-}
 
 const stateDir = path.join(BASE_DIR, 'state');
 const configPath = path.join(stateDir, 'openclaw.json');
@@ -38,20 +33,9 @@ try {
   /* ignore */
 }
 
-let cfgPort = 18789;
-let cfgToken = 'st-openclaw-local';
-let cfgProxy = '';
-try {
-  const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-  if (cfg?.gateway?.port) cfgPort = cfg.gateway.port;
-  if (cfg?.gateway?.auth?.token) cfgToken = cfg.gateway.auth.token;
-  if (cfg?.proxy?.enabled && cfg?.proxy?.proxyUrl) cfgProxy = cfg.proxy.proxyUrl;
-} catch {
-  /* ignore */
-}
-
 const MESSAGES = {
   en: {
+    missingSetup: '[Error] OpenClaw installation or ./state/openclaw.json is missing/corrupted. Please run setup.cmd (Windows) or ./setup.sh (macOS/Linux) first.',
     loginBanner: 'Google AI Ultra OAuth Sign-In (Shared across all 15 SillyTavern tiers; single-account use recommended to avoid upstream risk control)',
     scopeTip: 'IMPORTANT: Keep "Use your Google Account to access generative AI capabilities" checked on the Google consent page!',
     statusBanner: 'Current Authenticated Accounts & Models:',
@@ -61,6 +45,7 @@ const MESSAGES = {
     cliBanner: 'OpenClaw Portable CLI Shell Ready.',
   },
   ja: {
+    missingSetup: '[エラー] OpenClaw 本体または ./state/openclaw.json が見つからないか破損しています。先に setup.cmd（Windows）または ./setup.sh（macOS/Linux）を実行してください。',
     loginBanner: 'Google AI Ultra OAuth ログイン（全15モデル枠で自動共有 ※アカウント制限回避のため単一アカウント固定での利用を推奨）',
     scopeTip: '【重要】Google 認可画面で「Use your Google Account to access generative AI capabilities」に必ずチェックを入れてください！',
     statusBanner: '現在の認証済みアカウントとモデル状態：',
@@ -70,6 +55,7 @@ const MESSAGES = {
     cliBanner: 'OpenClaw ポータブル CLI ターミナルが準備完了しました。',
   },
   zh: {
+    missingSetup: '[错误] 未检测到完整的 OpenClaw 环境或 ./state/openclaw.json 配置文件损坏。请先运行 setup.cmd（Windows）或 ./setup.sh（macOS/Linux）完成初始化！',
     loginBanner: 'Google AI Ultra 官方 OAuth 登录向导（登录一次全部 15 个酒馆档位自动共享；建议固定单账号使用，不建议多号轮换以防触发风控）',
     scopeTip: '【重要提示】在 Google 授权页请务必勾选 "Use your Google Account to access generative AI capabilities"！',
     statusBanner: '当前已绑定的账号与模型状态检查：',
@@ -82,25 +68,40 @@ const MESSAGES = {
 
 const t = MESSAGES[lang] || MESSAGES.en;
 
+if (!fs.existsSync(openclawEntry) || !fs.existsSync(configPath)) {
+  console.error(t.missingSetup);
+  process.exit(1);
+}
+
+let cfgPort = 18789;
+let cfgToken = '';
+let cfgProxy = '';
+try {
+  const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  cfgPort = parseListenPort(cfg?.gateway?.port, 18789);
+  cfgToken = typeof cfg?.gateway?.auth?.token === 'string' ? cfg.gateway.auth.token.trim() : '';
+  if (cfg?.proxy?.enabled && cfg?.proxy?.proxyUrl) cfgProxy = cfg.proxy.proxyUrl;
+  if (!cfgToken) throw new Error('Missing gateway.auth.token');
+} catch {
+  console.error(t.missingSetup);
+  process.exit(1);
+}
+
+const baseEnv = buildSanitizedProxyEnv(process.env, cfgProxy);
 const env = {
-  ...process.env,
-  PATH: `${path.dirname(nodeBin)}${path.delimiter}${path.join(BASE_DIR, 'app', 'node_modules', '.bin')}${path.delimiter}${process.env.PATH || ''}`,
+  ...baseEnv,
+  PATH: `${path.dirname(nodeBin)}${path.delimiter}${path.join(BASE_DIR, 'app', 'node_modules', '.bin')}${path.delimiter}${baseEnv.PATH || baseEnv.Path || ''}`,
   OPENCLAW_HOME: stateDir,
   OPENCLAW_STATE_DIR: stateDir,
   OPENCLAW_CONFIG_PATH: configPath,
-  NO_PROXY: 'localhost,127.0.0.1,::1',
 };
-
-if (cfgProxy) {
-  env.HTTP_PROXY = cfgProxy;
-  env.HTTPS_PROXY = cfgProxy;
-}
 
 function runOpenClaw(args) {
   const res = spawnSync(nodeBin, [openclawEntry, ...args], {
     cwd: BASE_DIR,
     env,
     stdio: 'inherit',
+    shell: false,
   });
   return res.status ?? 0;
 }
@@ -149,7 +150,7 @@ if (mode === 'login') {
   console.log(`${t.cliBanner}\n`);
   const shell = IS_WIN ? 'cmd.exe' : process.env.SHELL || '/bin/bash';
   const shellArgs = IS_WIN ? ['/k'] : [];
-  const res = spawnSync(shell, shellArgs, { cwd: BASE_DIR, env, stdio: 'inherit' });
+  const res = spawnSync(shell, shellArgs, { cwd: BASE_DIR, env, stdio: 'inherit', shell: false });
   process.exit(res.status ?? 0);
 } else {
   console.error(`Unknown launcher mode: ${mode}`);

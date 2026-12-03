@@ -4,7 +4,7 @@
 
 **Zero-Overhead SillyTavern (OpenAI-Compatible) Passthrough Plugin & One-Click Portable Gateway Kit for OpenClaw (`Google AI Ultra Plan`)**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.5-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.5)
+[![Version](https://img.shields.io/badge/Version-v1.0.6-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.6)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -38,7 +38,7 @@ However, connecting **SillyTavern** directly to a stock OpenClaw Gateway suffers
 
 ## Quick Start (Method A: One-Click Portable Kit — Recommended)
 
-No pre-installed Node.js or global CLI required! If your system does not have Node.js `>= 24.16.0`, the bootstrapper automatically downloads a portable Node.js `v24.23.0` into `./runtime/node` without touching your global environment.
+No pre-installed Node.js or global CLI required! If your system does not have a compatible Node.js (`>=24.16.0 <25 || >=26.1.0`), the bootstrapper automatically downloads and SHA-256 verifies portable Node.js `v24.23.0` into `./runtime/node` without touching your global environment.
 
 ### 1. Run the Setup Wizard
 

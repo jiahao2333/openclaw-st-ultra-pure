@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.5-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.5)
+[![Version](https://img.shields.io/badge/Version-v1.0.6-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.6)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -38,7 +38,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
 
 ## 三步极速上手（方式 A：推荐小白朋友一键绿色部署）
 
-电脑没装过 Node.js 或装的是旧版本？**完全没关系！** 若检测到本机没有 Node.js `>= 24.16.0`，引导脚本会自动下载绿色便携版 `Node v24.23.0` 到当前目录的 `./runtime/node` 中，**100% 不污染系统环境**！
+电脑没装过 Node.js 或版本不兼容？**完全没关系！** 若检测到本机没有符合 OpenClaw 要求（`>=24.16.0 <25 || >=26.1.0`）的 Node.js，引导脚本会自动下载并校验绿色便携版 `Node v24.23.0` 到当前目录的 `./runtime/node` 中，**100% 不污染系统环境**！
 
 ### 第 1 步：运行一键部署向导
 

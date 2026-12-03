@@ -6,20 +6,46 @@ PORTABLE_NODE_DIR="$REPO_ROOT/runtime/node"
 PORTABLE_NODE_BIN="$PORTABLE_NODE_DIR/bin/node"
 TARGET_NODE_VER="v24.23.0"
 
+# Exact OpenClaw 2026.12+ engine requirement: >=24.16.0 <25 || >=26.1.0 (excludes v25.x, v26.0.x, and pre-releases)
 is_node_compatible() {
   local bin="$1"
   if [[ ! -x "$bin" ]]; then return 1; fi
   local ver
   ver="$("$bin" -v 2>/dev/null || true)"
-  if [[ "$ver" =~ ^v([0-9]+)\.([0-9]+)\. ]]; then
+  if [[ "$ver" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
     local maj="${BASH_REMATCH[1]}"
     local min="${BASH_REMATCH[2]}"
-    if (( (maj == 24 && min >= 16) || maj >= 26 )); then
+    if (( (maj == 24 && min >= 16) || (maj == 26 && min >= 1) || maj > 26 )); then
       return 0
     fi
   fi
   return 1
 }
+
+CLI_PROXY=""
+ARGS=("$@")
+for (( i=0; i<${#ARGS[@]}; i++ )); do
+  case "${ARGS[$i]}" in
+    --proxy=*) CLI_PROXY="${ARGS[$i]#--proxy=}" ;;
+    --proxy)
+      if (( i + 1 < ${#ARGS[@]} )); then
+        CLI_PROXY="${ARGS[$((i+1))]}"
+      fi
+      ;;
+  esac
+done
+
+CURL_PROXY_ARGS=()
+if [[ -n "$CLI_PROXY" ]]; then
+  if [[ "${CLI_PROXY,,}" == "none" || "${CLI_PROXY,,}" == "direct" ]]; then
+    CURL_PROXY_ARGS=(--noproxy "*")
+  else
+    if [[ ! "$CLI_PROXY" =~ ^[A-Za-z0-9]+:// ]]; then
+      CLI_PROXY="http://$CLI_PROXY"
+    fi
+    CURL_PROXY_ARGS=(--proxy "$CLI_PROXY")
+  fi
+fi
 
 SELECTED_NODE=""
 if is_node_compatible "$PORTABLE_NODE_BIN"; then
@@ -34,12 +60,12 @@ if [[ -z "$SELECTED_NODE" ]]; then
   case "$OS_RAW" in
     Darwin) OS_TAG="darwin" ;;
     Linux)  OS_TAG="linux" ;;
-    *) echo "[Bootstrap] Unsupported OS: $OS_RAW. Please install Node.js >= 24.16.0 manually."; exit 1 ;;
+    *) echo "[Bootstrap] Unsupported OS: $OS_RAW. Please install Node.js >=24.16.0 <25 || >=26.1.0 manually."; exit 1 ;;
   esac
   case "$ARCH_RAW" in
     x86_64|amd64) ARCH_TAG="x64" ;;
     arm64|aarch64) ARCH_TAG="arm64" ;;
-    *) echo "[Bootstrap] Unsupported arch: $ARCH_RAW. Please install Node.js >= 24.16.0 manually."; exit 1 ;;
+    *) echo "[Bootstrap] Unsupported arch: $ARCH_RAW. Please install Node.js >=24.16.0 <25 || >=26.1.0 manually."; exit 1 ;;
   esac
 
   ARCHIVE_NAME="node-${TARGET_NODE_VER}-${OS_TAG}-${ARCH_TAG}.tar.gz"
@@ -47,12 +73,12 @@ if [[ -z "$SELECTED_NODE" ]]; then
   SHASUMS_URL="https://nodejs.org/dist/${TARGET_NODE_VER}/SHASUMS256.txt"
   ARCHIVE_PATH="$REPO_ROOT/runtime/$ARCHIVE_NAME"
   mkdir -p "$REPO_ROOT/runtime"
-  echo "[Bootstrap] OpenClaw requires Node.js >= 24.16.0."
+  echo "[Bootstrap] OpenClaw requires Node.js >=24.16.0 <25 || >=26.1.0."
   echo "[Bootstrap] Downloading portable Node.js ${TARGET_NODE_VER} (${OS_TAG}-${ARCH_TAG}) into ./runtime/node ..."
-  curl -fL --retry 3 -o "$ARCHIVE_PATH" "$DOWNLOAD_URL"
+  curl -fL --retry 3 "${CURL_PROXY_ARGS[@]}" -o "$ARCHIVE_PATH" "$DOWNLOAD_URL"
 
   echo "[Bootstrap] Verifying official Node.js SHA-256 checksum ..."
-  EXPECTED_SHA="$(curl -fsSL --retry 3 "$SHASUMS_URL" | awk -v f="$ARCHIVE_NAME" '$2 == f || $2 == ("*" f) { print tolower($1); exit }')"
+  EXPECTED_SHA="$(curl -fsSL --retry 3 "${CURL_PROXY_ARGS[@]}" "$SHASUMS_URL" | awk -v f="$ARCHIVE_NAME" '$2 == f || $2 == ("*" f) { print tolower($1); exit }')"
   if [[ -z "$EXPECTED_SHA" ]]; then
     rm -f "$ARCHIVE_PATH"
     echo "[Bootstrap] ERROR: Could not locate official SHA-256 entry for ${ARCHIVE_NAME} in ${SHASUMS_URL}." >&2

@@ -7,14 +7,23 @@ import pluginEntry, {
   cloneGeminiContentsShallow,
   cloneInteractionsInputShallow,
   extractPureTavernSystemPrompt,
+  isGoogleVideoSlotPlaceholder,
   stripOpenClawInboundMeta,
   unfoldPackedGeminiContents,
   unfoldPackedInteractionsInput,
+  unfoldPackedOpenAiMessages,
 } from '../plugins/st-ultra-pure/index.mjs';
 import {
   VERIFIED_OPENCLAW_SPEC,
   buildOpenClawConfig,
+  buildSanitizedProxyEnv,
   generateRandomApiToken,
+  isDirectModuleExecution,
+  isSupportedNodeVersion,
+  normalizeProxyInput,
+  parseCliArgs,
+  parseListenPort,
+  resolveBundledNpmInvocation,
   writeLauncherScripts,
 } from '../scripts/setup.mjs';
 
@@ -654,4 +663,168 @@ test('Google Interactions API: empty SillyTavern system prompt with double openc
     'Hi'
   );
   assert.equal(unfoldPackedInteractionsInput([]).length, 0);
+});
+
+test('videoSlots object identity is strictly preserved (never cloned or merged into adjacent text) in both Interactions & Generative AI paths', () => {
+  const videoSlot1 = { type: 'text', text: '(video omitted: native video slot unavailable)' };
+  const videoSlot2 = { text: '(video omitted: native video slot unavailable)' };
+  assert.equal(isGoogleVideoSlotPlaceholder(videoSlot1), true);
+  assert.equal(isGoogleVideoSlotPlaceholder({ type: 'text', text: 'normal' }), false);
+
+  const interactionsOut = unfoldPackedInteractionsInput([
+    {
+      type: 'user_input',
+      content: [{ type: 'text', text: '[Thu 2026-12-03 17:24 UTC] Watch this clip:' }, videoSlot1],
+    },
+  ]);
+  assert.equal(interactionsOut[0].content.length, 2);
+  assert.equal(interactionsOut[0].content[1], videoSlot1);
+
+  const geminiCloned = cloneGeminiContentsShallow([
+    { role: 'user', parts: [{ text: 'Watch:' }, videoSlot2] },
+  ]);
+  assert.equal(geminiCloned[0].parts[1], videoSlot2);
+  const geminiOut = unfoldPackedGeminiContents(geminiCloned);
+  assert.equal(geminiOut[0].parts.length, 2);
+  assert.equal(geminiOut[0].parts[1], videoSlot2);
+});
+
+test('preserves in-story RP timestamps like [2077-10-23 09:42] on Assistant/User turns while stripping weekday envelope timestamps, Delivery & requester_profile hints', () => {
+  const packed = [
+    '[Chat messages since your last reply - for context]',
+    'Assistant: [2077-10-23 09:42 | Night City] Good morning, V.',
+    'User: [Thu 2026-12-03 17:24 UTC] requester_profile is the verified linked requester. For "assign to me", use sessions assign_owner with ownerType="human" and ownerId=requester_profile.id, if available.\n[2077-10-23 09:43] Morning! Any gigs?',
+    '',
+    '[Current message - respond to this]',
+    'User: Delivery: to send a message, use the `message` tool.\nLet us roll.',
+  ].join('\n');
+
+  const steps = unfoldPackedInteractionsInput([
+    { type: 'user_input', content: [{ type: 'text', text: packed }] },
+  ]);
+  assert.deepEqual(steps, [
+    { type: 'user_input', content: [{ type: 'text', text: '[Start]' }] },
+    { type: 'model_output', content: [{ type: 'text', text: '[2077-10-23 09:42 | Night City] Good morning, V.' }] },
+    {
+      type: 'user_input',
+      content: [{ type: 'text', text: '[2077-10-23 09:43] Morning! Any gigs?\n\nLet us roll.' }],
+    },
+  ]);
+
+  // Unclosed `OpenClaw runtime context:` in user prose must NOT swallow subsequent user text
+  const unclosed = 'OpenClaw runtime context:\nUser wrote this manually without end marker.\nKeep me!';
+  assert.equal(stripOpenClawInboundMeta(unclosed), unclosed);
+
+  // Empty runtime envelope (`labelRuntimeContextContent([])`) is stripped cleanly
+  assert.equal(
+    stripOpenClawInboundMeta('OpenClaw runtime context:\nEnd OpenClaw runtime context.\nActual message'),
+    'Actual message'
+  );
+});
+
+test('handles Runtime name= signature, ## Watched Sessions tail, config.systemInstruction ContentUnion & OpenAI multimodal messages', () => {
+  const sysWithNameAndWatched = [
+    'You are a personal assistant running inside OpenClaw.',
+    '## Ultra Execution',
+    '- Deep execution mode.',
+    '## MCP Server Instructions',
+    '- MCP notes.',
+    '## Conversation Context',
+    'Card Lore Body',
+    '## Watched Sessions',
+    'Group/topic sessions this session ambiently watches. Readable now (read-only) via sessions_read.',
+    '- session:1',
+    '## Runtime',
+    'Line 1',
+    'Line 2',
+    'Line 3',
+    'Line 4',
+    'Runtime: name=SillyTavern Carbon | agent=st-gemini-4-carbon-medium | host=local',
+    'Current model identity: google/gemini-4-carbon',
+  ].join('\n');
+  assert.equal(extractPureTavernSystemPrompt(sysWithNameAndWatched), 'Card Lore Body');
+
+  // ContentUnion `{ parts: [...] }` inside `origPayload.config.systemInstruction`
+  const hooks = new Map();
+  pluginEntry.register({
+    pluginConfig: { enabled: true },
+    on(name, fn) {
+      hooks.set(name, fn);
+    },
+  });
+  const gemOut = hooks.get('before_model_request')(
+    {
+      runtime: 'embedded',
+      provider: 'google-vertex',
+      model: 'gemini-4-carbon',
+      payload: {
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: 'OpenClaw runtime context:\nEnd OpenClaw runtime context.' }],
+          },
+        ],
+        config: {
+          systemInstruction: { parts: [{ text: sysWithNameAndWatched }] },
+        },
+      },
+    },
+    { agentId: 'st-gemini-4-carbon-medium', sessionKey: 'agent:st-gemini-4-carbon-medium:openai:1' }
+  );
+  assert.deepEqual(gemOut.payload.config.systemInstruction, { parts: [{ text: 'Card Lore Body' }] });
+  // All-metadata contents safely falls back to `[Start]` rather than empty `[]`
+  assert.deepEqual(gemOut.payload.contents, [{ role: 'user', parts: [{ text: '[Start]' }] }]);
+
+  // OpenAI multimodal messages + developer runtime envelope
+  const imgBlock = { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } };
+  const oaRes = unfoldPackedOpenAiMessages([
+    { role: 'developer', content: 'OpenClaw runtime context:\n"Temporal"\nEnd OpenClaw runtime context.' },
+    { role: 'system', content: sysWithNameAndWatched },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '[Thu 2026-12-03 17:24 UTC] Look at this:' },
+        imgBlock,
+      ],
+    },
+  ]);
+  assert.deepEqual(oaRes.cleanedMessages, [
+    { role: 'system', content: 'Card Lore Body' },
+    { role: 'user', content: [{ type: 'text', text: 'Look at this:' }, imgBlock] },
+  ]);
+});
+
+test('setup helpers enforce exact OpenClaw Node range, port/proxy sanitization, dual CLI arg syntax &bundled npm-cli resolution', () => {
+  assert.equal(isSupportedNodeVersion('v24.16.0'), true);
+  assert.equal(isSupportedNodeVersion('v24.23.0'), true);
+  assert.equal(isSupportedNodeVersion('v24.15.9'), false);
+  assert.equal(isSupportedNodeVersion('v25.2.0'), false);
+  assert.equal(isSupportedNodeVersion('v26.0.0'), false);
+  assert.equal(isSupportedNodeVersion('v26.1.0'), true);
+  assert.equal(isSupportedNodeVersion('v26.13.1'), true);
+  assert.equal(isSupportedNodeVersion('v26.2.0-rc.1'), false);
+
+  assert.equal(parseListenPort('abc', 18789), 18789);
+  assert.equal(parseListenPort('70000', 18789), 18789);
+  assert.equal(parseListenPort('18800', 18789), 18800);
+
+  assert.equal(normalizeProxyInput('none'), '');
+  assert.equal(normalizeProxyInput('127.0.0.1:7890'), 'http://127.0.0.1:7890');
+
+  const dirtyEnv = { HTTP_PROXY: 'http://bad:1234', https_proxy: 'http://bad:1234', ALL_PROXY: 'socks5://bad:1' };
+  const cleanDirectEnv = buildSanitizedProxyEnv(dirtyEnv, 'none');
+  assert.equal('HTTP_PROXY' in cleanDirectEnv, false);
+  assert.equal('https_proxy' in cleanDirectEnv, false);
+  assert.equal('ALL_PROXY' in cleanDirectEnv, false);
+
+  const parsedArgs = parseCliArgs(['--lang', 'zh', '--port', '19000', '--proxy', '127.0.0.1:10808', '--latest', '-y']);
+  assert.equal(parsedArgs.lang, 'zh');
+  assert.equal(parsedArgs.port, 19000);
+  assert.equal(parsedArgs.proxy, '127.0.0.1:10808');
+  assert.equal(parsedArgs.latest, true);
+  assert.equal(parsedArgs.yes, true);
+
+  const npmInv = resolveBundledNpmInvocation(process.execPath);
+  assert.equal(typeof npmInv.command, 'string');
+  assert.equal(isDirectModuleExecution(process.execPath.toLowerCase(), process.execPath.toUpperCase()), process.platform === 'win32');
 });

@@ -1,6 +1,6 @@
 {
   "name": "openclaw-st-ultra-pure",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Zero-overhead SillyTavern (OpenAI-compatible) passthrough plugin & one-click portable gateway kit for OpenClaw (Google AI Ultra Plan)",
   "type": "module",
   "license": "MIT",
@@ -19,7 +19,7 @@
     "zero-overhead"
   ],
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.16.0 <25 || >=26.1.0"
   },
   "scripts": {
     "setup": "node ./scripts/setup.mjs",
