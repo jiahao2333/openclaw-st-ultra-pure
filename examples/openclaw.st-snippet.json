@@ -221,7 +221,7 @@
         },
         "config": {
           "enabled": true,
-          "interceptAllOpenAiRequests": true,
+          "interceptAllOpenAiRequests": false,
           "unfoldMultiTurnHistory": true,
           "customSystemPrompt": "",
           "debugDumpLastPayload": false

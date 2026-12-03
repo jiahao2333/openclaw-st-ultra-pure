@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.2-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.2)
+[![Version](https://img.shields.io/badge/Version-v1.0.3-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.3)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -101,6 +101,25 @@ Google AI Ultra 计划内包含 **4 个独立每日额度池**（每日太平洋
 1. 将本仓库中的 `./plugins/st-ultra-pure` 文件夹复制到任意固定目录。
 2. 参考 [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 将插件配置与 `st-*` 模型条目合并进您的 `openclaw.json`（将 `plugins.load.paths` 改为您实际存放 `st-ultra-pure` 的绝对路径）。
 3. 执行 `openclaw config validate` 校验无误后重启 Gateway 即可生效。
+
+---
+
+## 复杂酒馆预设兼容性与边界注意事项
+
+在实际搭配复杂酒馆（SillyTavern）破限预设、世界书或工具调用预设时，有以下 4 个底层边界细节值得留意：
+
+1. **世界书/预设中的 `## Runtime` 与 `### Message Context` 标题（`v1.0.3+` 已做多行指纹加固）**：
+   - OpenClaw 会在系统提示词尾部拼接自身的环境块（`## Runtime` 与 `### Message Context`）。自 **`v1.0.3`** 起，`extractPureTavernSystemPrompt` 已升级为仅匹配尾部的 OpenClaw 多行机器签名（如 `Reasoning=...`、`Runtime: agent=...`、`openclaw.inbound_meta` 的最后一次出现），因此即使您的酒馆预设或赛博朋克世界书中恰好包含普通的 `## Runtime` 或 `### Message Context` 标题，也**不会发生误截断**（仅需避免在世界书中原样仿写 `Runtime: agent=` 机器元数据行即可）。
+2. **历史聊天正文中行首顶格 `User: ` / `Assistant: ` 的切分逻辑**：
+   - 由于原版 OpenClaw 网关会先把历史多轮消息拍平为纯文本（`[Chat messages since your last reply - for context]`），`parsePackedHistoryTurns` 在还原历史轮次时会按行首匹配 `/^(User|Assistant|Tool(?::[^\s:]+)?):(?: (.*))?$/`（注：`v1.0.3+` 已将末尾的 `[Current message - respond to this]` 当轮最新输入及后置 `user` 破限区独立保护为完整单轮，内部不再切分）。
+   - 日常中文角色扮演完全不受影响；但如果**过往历史楼层**的正文或前置条目里某一行恰好以英文 `User: ` 或 `Assistant: ` 顶格（第 0 列）开头，插件会将其识别为新一轮对话切开。*(若您的特殊预设需要在历史楼层中大量使用英文顶格 `User: ` 剧本格式且不希望切分，可在 `plugins.entries.st-ultra-pure.config` 中设置 `"unfoldMultiTurnHistory": false`。)*
+3. **「带工具」预设（防截断等）的当轮原生透传与历史归并差异**：
+   - 当酒馆开启**工具调用抗截断**、状态栏或思维链函数调用预设时，当前轮次的 `origPayload.tools` 与 `toolConfig` 会被 **100% 原封不动保留**并正常返回原生流式 `tool_calls`。
+   - 而历史旧轮次里的 `Tool:` 消息在还原时会被转为带 `[Tool:...]` 前缀的 `user` 文本块（而非 Gemini 原生 `functionResponse` 对象结构）——这对防截断、状态栏和思维链预设完全够用，还能**顺带规避 Gemini 4 对历史函数调用与 `thoughtSignature` 严格配对校验引发的 HTTP `400` 报错**。仅当某个多步自治 Agent 插件强依赖历史原生 `functionResponse` 结构回放时才需留意此差异。
+4. **`interceptAllOpenAiRequests` 拦截范围（独立便携版 vs 共用网关版）**：
+   - 在**方式 A（一键绿色便携套件）**中，`interceptAllOpenAiRequests` 默认设为 `true`（无论酒馆里选没选 `st-*` 前缀模型，只要走 `/v1/chat/completions` 均自动净化底座，开箱最省心）。
+   - 如果您采用**方式 B（在已有全局 OpenClaw 中混用）**，同时还要用同一个 OpenClaw 网关连接其他日常 AI 客户端或编程工具，请务必在 `plugins.entries.st-ultra-pure.config` 中保持 `"interceptAllOpenAiRequests": false`（[`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 已默认设为 `false`），这样插件就只会精准净化 `st-*` 开头的酒馆专属档位，绝不影响其他常规会话！
+   - *附赠预填充（Prefill）小贴士*：OpenClaw 的 `/v1/chat/completions` 入口会以最后一条 `user`（或 `tool`）消息作为收尾锚点。若您的预设在尾部使用了 `assistant` 伪 Prefill，只需在其后方紧跟一条轻量 `user` 护尾条目（哪怕只是零宽字符 `user` 块），即可让前面的 `assistant` 伪 Prefill 100% 完整保留。
 
 ---
 

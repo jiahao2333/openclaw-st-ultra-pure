@@ -4,7 +4,7 @@
 
 **SillyTavern 向け OpenClaw（Google AI Ultra プラン対応）ゼロオーバーヘッド透過プロキシプラグイン＆ワンクリック構築キット**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.2-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.2)
+[![Version](https://img.shields.io/badge/Version-v1.0.3-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.3)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -101,6 +101,25 @@ Google AI Ultra には **4つの独立した日次クォータプール**（毎�
 1. 本リポジトリの `./plugins/st-ultra-pure` フォルダを任意の固定パスへコピーします。
 2. [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) の設定を既存の `openclaw.json` にマージします（`plugins.load.paths` を実際の絶対パスに変更してください）。
 3. `openclaw config validate` で検証後、Gateway を再起動すれば適用完了です。
+
+---
+
+## 複雑なプリセット利用時の互換性と注意事項
+
+複雑な SillyTavern プリセット・ワールドインフォ（世界書）・ツール呼び出し（切断対策など）と併用する際は、以下の 4 つの仕様・境界条件にご留意ください：
+
+1. **`## Runtime` / `### Message Context` 末尾除去ロジック（`v1.0.3+` 構造フィンガープリント対応済み）**：
+   - OpenClaw がシステムプロンプト末尾に付与する環境情報を除去するため、`v1.0.3` 以降の `extractPureTavernSystemPrompt` は単なる見出し文字列ではなく OpenClaw 固有の機械署名（`Reasoning=...` / `Runtime: agent=...` / `openclaw.inbound_meta`）の最終一致箇所のみを切り落とします。そのため、ワールドインフォやプリセット内に通常の `## Runtime` や `### Message Context` 見出しが含まれていても誤切断されません（`Runtime: agent=` のような OpenClaw 内部メタデータ行そのものを模倣することのみ避けてください）。
+2. **過去ログ内の行頭 `User: ` / `Assistant: ` によるターン分割**：
+   - OpenClaw 本体がいったん複数ターンの履歴をプレーンテキストへ平坦化する仕様上、`parsePackedHistoryTurns` は過去履歴セクション内の行頭 `User: `・`Assistant: `・`Tool: ` を検出して Gemini のマルチターン配列へ復元します（※ `v1.0.3+` では末尾の最新入力および Post-History プロンプト領域 `[Current message - respond to this]` は分割せず単一ターンとして保護されます）。
+   - 日本語や中国語のロールプレイにはほぼ影響しませんが、**過去ターンの本文やプロンプトの行頭（0文字目）** が英語の `User: ` または `Assistant: ` で始まる場合、新しい会話ターンとして分割されます。（もし過去ログ内でも脚本形式の `User: ` を多用し分割を防ぎたい場合は、`plugins.entries.st-ultra-pure.config` で `"unfoldMultiTurnHistory": false` に設定できます。）
+3. **ツール呼び出しプリセットの単一ターン透過と過去 `Tool:` 履歴の扱い**：
+   - SillyTavern 側で「ツール呼び出しによる切断対策」やステータス欄・思考補助ツールを有効にした場合、現在ターンの `origPayload.tools` と `toolConfig` は 100% そのまま透過され、ネイティブのストリーミング `tool_calls` が返却されます。
+   - 一方、過去ターンの古い `Tool:` メッセージは（Gemini ネイティブの `functionResponse` 構造ではなく）`[Tool:...]` プレフィックス付きの `user` テキストブロックへ変換されます。これにより切断対策・ステータス欄・CoT プリセットを完全に動作させつつ、Gemini 4 の厳格な関数呼び出し／`thoughtSignature` ペアリング検証による HTTP `400` エラーを自動的に回避できます。
+4. **`interceptAllOpenAiRequests` の適用範囲（専用環境 vs 既存 OpenClaw 共用環境）**：
+   - **方法 A（ワンクリック専用ポータブルキット）** では、SillyTavern 側でどのモデル ID を選んでもベース除去が効くよう `interceptAllOpenAiRequests` がデフォルトで `true` になっています。
+   - **方法 B（既存の OpenClaw Gateway を他の AI クライアントや開発ツールと共用する場合）** は、他のツールからの `/v1/chat/completions` リクエストでシステムプロンプトが剥がされないよう、`plugins.entries.st-ultra-pure.config` にて `"interceptAllOpenAiRequests": false` に設定してください（[`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) では最初から `false` に設定済みで、`st-*` モデルのみを精密にインターセプトします）。
+   - *補足（Prefill のコツ）*：OpenClaw の `/v1/chat/completions` 入口は最後の `user`（または `tool`）メッセージを基準にするため、プロンプト末尾で `assistant` 疑似 Prefill を使うプリセットでは、その直後に極小の `user` エントリ（ゼロ幅文字の `user` ブロックなど）を置くことで `assistant` ブロックが 100% 保持されます。
 
 ---
 

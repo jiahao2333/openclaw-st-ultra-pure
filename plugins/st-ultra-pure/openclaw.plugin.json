@@ -2,7 +2,7 @@
   "id": "st-ultra-pure",
   "name": "SillyTavern Pure Passthrough",
   "description": "Strips OpenClaw's built-in ~15k-token agent base prompt, hidden toolSearch tools, and inbound metadata blocks for SillyTavern /v1/chat/completions requests while restoring native multi-turn Gemini contents.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "categories": [
     "other"
   ],
