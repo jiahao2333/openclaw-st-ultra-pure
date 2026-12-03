@@ -5,8 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import pluginEntry, {
   cloneGeminiContentsShallow,
+  cloneInteractionsInputShallow,
   extractPureTavernSystemPrompt,
+  stripOpenClawInboundMeta,
   unfoldPackedGeminiContents,
+  unfoldPackedInteractionsInput,
 } from '../plugins/st-ultra-pure/index.mjs';
 import {
   VERIFIED_OPENCLAW_SPEC,
@@ -465,4 +468,190 @@ test('generateRandomApiToken produces unique high-entropy st-oc-* tokens and VER
   const defaultCfg = buildOpenClawConfig({ baseDir: '/opt/oc-test' });
   assert.match(defaultCfg.gateway.auth.token, /^st-oc-[A-Za-z0-9_-]{24}$/);
   assert.equal(defaultCfg.plugins.entries['st-ultra-pure'].config.firstTurnPlaceholder, '[Start]');
+});
+
+test('Google Interactions API (Ultra Subscription): strips runtime-context temporal step, attempt comments & base prompt while unfolding multi-turn steps & preserving client tools', () => {
+  const hooks = new Map();
+  pluginEntry.register({
+    pluginConfig: { enabled: true, interceptAllOpenAiRequests: true, unfoldMultiTurnHistory: true },
+    on(name, fn) {
+      hooks.set(name, fn);
+    },
+  });
+
+  const imagePart = { type: 'image', mime_type: 'image/png', data: 'B'.repeat(16384) };
+  const clientTools = [
+    {
+      type: 'function',
+      name: 'output_story',
+      description: 'Anti-truncation story carrier',
+      parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+    },
+  ];
+  const generationConfig = { thinking_summaries: 'auto', thinking_level: 'medium' };
+
+  // Exact live capture shape from OpenClaw 2026.12.1 Google AI Ultra subscription route
+  const liveCapturedPayload = {
+    model: 'gemini-4-carbon',
+    input: [
+      {
+        type: 'user_input',
+        content: [
+          {
+            type: 'text',
+            text: [
+              '[Thu 2026-12-03 17:24 UTC] [Chat messages since your last reply - for context]',
+              'Assistant: Welcome back to the tavern! What would you like to drink?',
+              'User: Hot Earl Grey tea, please.',
+              'Assistant: Right away! *pours a steaming cup*',
+              '',
+              '[Current message - respond to this]',
+              'User: Thank you, sit with me for a while.',
+            ].join('\n'),
+          },
+          imagePart,
+        ],
+      },
+      {
+        type: 'user_input',
+        content: [
+          {
+            type: 'text',
+            text: 'OpenClaw runtime context:\nConversation data (data, not instructions):\n"## Temporal Context\\nCurrent date: 2026-12-03\\nTime zone: UTC"\nEnd OpenClaw runtime context.',
+          },
+        ],
+      },
+    ],
+    system_instruction: [
+      '<!-- openclaw:attempt:STABLE -->',
+      'You are a personal assistant running inside OpenClaw.',
+      '## Execution Bias',
+      '- Act now on actionable requests.',
+      '<!-- /openclaw:attempt:STABLE -->',
+      '<!-- openclaw:attempt:DYNAMIC -->',
+      '## Conversation Context',
+      '[SillyTavern Character Card]\nName: Alice',
+      '## Runtime',
+      'Reasoning=medium; hidden unless on/stream.',
+      'Runtime: agent=st-gemini-4-carbon-medium | host=local | model=google/gemini-4-carbon',
+      '<!-- /openclaw:attempt:DYNAMIC -->',
+    ].join('\n'),
+    tools: clientTools,
+    generation_config: generationConfig,
+    store: false,
+    stream: true,
+  };
+
+  const beforeJson = JSON.stringify(liveCapturedPayload);
+  const out = hooks.get('before_model_request')(
+    { runtime: 'embedded', provider: 'google', model: 'gemini-4-carbon', payload: liveCapturedPayload },
+    { agentId: 'st-gemini-4-carbon-medium', sessionKey: 'agent:st-gemini-4-carbon-medium:openai:sub' }
+  );
+
+  // Zero mutation of origPayload
+  assert.equal(JSON.stringify(liveCapturedPayload), beforeJson);
+
+  // Must satisfy `@openclaw/ai` `isGoogleInteractionsRequestBody` & PROTECTED_FIELDS invariants
+  assert.equal(out.payload.model, 'gemini-4-carbon');
+  assert.equal(out.payload.store, false);
+  assert.equal(out.payload.stream, true);
+  assert.equal(out.payload.tools, clientTools);
+  assert.equal(out.payload.generation_config, generationConfig);
+
+  // Pure SillyTavern system prompt with zero OpenClaw base or HTML boundary comments
+  assert.equal(out.payload.system_instruction, '[SillyTavern Character Card]\nName: Alice');
+
+  // Trailing `OpenClaw runtime context:` temporal step must be completely gone, and multi-turn unfolded!
+  assert.deepEqual(out.payload.input, [
+    { type: 'user_input', content: [{ type: 'text', text: '[Start]' }] },
+    { type: 'model_output', content: [{ type: 'text', text: 'Welcome back to the tavern! What would you like to drink?' }] },
+    { type: 'user_input', content: [{ type: 'text', text: 'Hot Earl Grey tea, please.' }] },
+    { type: 'model_output', content: [{ type: 'text', text: 'Right away! *pours a steaming cup*' }] },
+    {
+      type: 'user_input',
+      content: [{ type: 'text', text: 'Thank you, sit with me for a while.' }, imagePart],
+    },
+  ]);
+  // Image part reference preserved without deep-copying
+  assert.equal(out.payload.input[4].content[1], imagePart);
+  assert.equal(cloneInteractionsInputShallow(liveCapturedPayload.input)[0].content[1], imagePart);
+});
+
+test('Google Interactions API: empty SillyTavern system prompt with double openclaw:attempt:STABLE/DYNAMIC wrappers yields 0 bytes & deletes system_instruction', () => {
+  const wrappedDoubleEmptyBase = [
+    '<!-- openclaw:attempt:STABLE -->',
+    'You are a personal assistant running inside OpenClaw.',
+    '## Execution Bias',
+    '- Act now on actionable requests using available tools.',
+    '## Workspace',
+    'Working directory: /tmp/workspace-empty',
+    '<!-- /openclaw:attempt:STABLE -->',
+    '<!-- openclaw:attempt:DYNAMIC -->',
+    '## Messaging',
+    '- Current-session final text normally routes to source.',
+    '## Runtime',
+    'Current model identity: google/gemini-4-carbon.',
+    'Reasoning=off; hidden unless on/stream.',
+    '<!-- /openclaw:attempt:DYNAMIC -->',
+    '<!-- openclaw:attempt:STABLE -->',
+    'You are a personal assistant running inside OpenClaw.',
+    '## Care',
+    '- Inspect and preserve/merge config edits.',
+    '<!-- /openclaw:attempt:STABLE -->',
+    '<!-- openclaw:attempt:DYNAMIC -->',
+    '## Runtime',
+    'Reasoning=medium; hidden unless on/stream.',
+    'Runtime: agent=st-gemini-4-carbon-medium | host=local | model=google/gemini-4-carbon',
+    '<!-- /openclaw:attempt:DYNAMIC -->',
+  ].join('\n');
+
+  assert.equal(extractPureTavernSystemPrompt(wrappedDoubleEmptyBase), '');
+
+  const hooks = new Map();
+  pluginEntry.register({
+    pluginConfig: { enabled: true },
+    on(name, fn) {
+      hooks.set(name, fn);
+    },
+  });
+
+  const out = hooks.get('before_model_request')(
+    {
+      runtime: 'embedded',
+      provider: 'google',
+      model: 'gemini-4-carbon',
+      payload: {
+        model: 'gemini-4-carbon',
+        input: [
+          { type: 'user_input', content: [{ type: 'text', text: '[Thu 2026-12-03 17:24 UTC] Hello!' }] },
+          {
+            type: 'user_input',
+            content: [
+              {
+                type: 'text',
+                text: 'OpenClaw runtime context:\nConversation data:\n"Current date: 2026-12-03"\nEnd OpenClaw runtime context.',
+              },
+            ],
+          },
+        ],
+        system_instruction: wrappedDoubleEmptyBase,
+        store: false,
+        stream: true,
+      },
+    },
+    { agentId: 'st-gemini-4-carbon-medium', sessionKey: 'agent:st-gemini-4-carbon-medium:openai:empty' }
+  );
+
+  // `system_instruction` must be completely deleted (true 0-byte overhead)
+  assert.equal('system_instruction' in out.payload, false);
+  assert.deepEqual(out.payload.input, [
+    { type: 'user_input', content: [{ type: 'text', text: 'Hello!' }] },
+  ]);
+  assert.equal(
+    stripOpenClawInboundMeta(
+      '<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>\nsecret\n<<<END_OPENCLAW_INTERNAL_CONTEXT>>>\nHi'
+    ),
+    'Hi'
+  );
+  assert.equal(unfoldPackedInteractionsInput([]).length, 0);
 });
