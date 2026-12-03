@@ -52,7 +52,7 @@ try {
 
 const MESSAGES = {
   en: {
-    loginBanner: 'Google AI Ultra OAuth Sign-In (Shared across all 15 SillyTavern tiers; run again to add multiple accounts)',
+    loginBanner: 'Google AI Ultra OAuth Sign-In (Shared across all 15 SillyTavern tiers; single-account use recommended to avoid upstream risk control)',
     scopeTip: 'IMPORTANT: Keep "Use your Google Account to access generative AI capabilities" checked on the Google consent page!',
     statusBanner: 'Current Authenticated Accounts & Models:',
     gwBanner: 'SillyTavern Zero-Base Passthrough Gateway (Client Tools / Anti-Truncation Supported)',
@@ -61,7 +61,7 @@ const MESSAGES = {
     cliBanner: 'OpenClaw Portable CLI Shell Ready.',
   },
   ja: {
-    loginBanner: 'Google AI Ultra OAuth ログイン（全15モデル枠で自動共有・複数アカウント追加は再実行）',
+    loginBanner: 'Google AI Ultra OAuth ログイン（全15モデル枠で自動共有 ※アカウント制限回避のため単一アカウント固定での利用を推奨）',
     scopeTip: '【重要】Google 認可画面で「Use your Google Account to access generative AI capabilities」に必ずチェックを入れてください！',
     statusBanner: '現在の認証済みアカウントとモデル状態：',
     gwBanner: 'SillyTavern ゼロベース透過プロキシ（クライアント側ツール呼び出し／切断対策対応）',
@@ -70,7 +70,7 @@ const MESSAGES = {
     cliBanner: 'OpenClaw ポータブル CLI ターミナルが準備完了しました。',
   },
   zh: {
-    loginBanner: 'Google AI Ultra 官方 OAuth 登录向导（登录一次全部 15 个酒馆档位自动共享，多号可重复双击叠加）',
+    loginBanner: 'Google AI Ultra 官方 OAuth 登录向导（登录一次全部 15 个酒馆档位自动共享；建议固定单账号使用，不建议多号轮换以防触发风控）',
     scopeTip: '【重要提示】在 Google 授权页请务必勾选 "Use your Google Account to access generative AI capabilities"！',
     statusBanner: '当前已绑定的账号与模型状态检查：',
     gwBanner: 'SillyTavern 酒馆零底座透明直通网关（原生支持酒馆工具调用抗截断）',

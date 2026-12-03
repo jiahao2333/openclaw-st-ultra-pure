@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
+import crypto from 'node:crypto';
 import readline from 'node:readline/promises';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
+
+export const VERIFIED_OPENCLAW_SPEC = 'openclaw@~2026.12.1';
+
+export function generateRandomApiToken() {
+  return `st-oc-${crypto.randomBytes(18).toString('base64url')}`;
+}
 
 export const BUILTIN_TOOL_DENYLIST = [
   'group:openclaw',
@@ -40,13 +47,13 @@ const I18N = {
     askProxy: 'Outbound HTTP proxy URL (press Enter for default, or type "none" for direct connection)',
     askPort: 'Local Gateway listen port',
     askToken: 'Local API Bearer Key for SillyTavern',
-    installing: 'Installing latest openclaw into ./app (self-contained)...',
+    installing: 'Installing verified openclaw (~2026.12.1) into ./app (self-contained)...',
     installedOk: 'OpenClaw package installed successfully.',
     writingCfg: 'Generating zero-overhead ./state/openclaw.json and pure-ASCII launcher scripts...',
     doneTitle: 'Setup Complete! Follow these 3 steps to use in SillyTavern:',
-    step1Win: '1. Double-click  1_Login_Google_Ultra.cmd  to sign in with your Google AI Ultra account(s).',
+    step1Win: '1. Double-click  1_Login_Google_Ultra.cmd  to sign in with your Google AI Ultra account.',
     step2Win: '2. Double-click  2_Start_ST_Gateway.cmd    to start the local reverse proxy (close window to stop).',
-    step1Posix: '1. Run  ./1_login_google_ultra.sh  to sign in with your Google AI Ultra account(s).',
+    step1Posix: '1. Run  ./1_login_google_ultra.sh  to sign in with your Google AI Ultra account.',
     step2Posix: '2. Run  ./2_start_st_gateway.sh    to start the local reverse proxy (Ctrl+C to stop).',
     step3: '3. In SillyTavern -> API Connections -> Chat Completion -> Custom (OpenAI-compatible):',
     apiUrlLabel: '   - Custom Endpoint (Base URL)',
@@ -58,11 +65,11 @@ const I18N = {
     askProxy: '外部接続用 HTTP プロキシ URL（Enter で既定値、直接接続する場合は "none" と入力）',
     askPort: 'ローカル Gateway 待受ポート番号',
     askToken: 'SillyTavern 接続用ローカル API キー',
-    installing: './app フォルダに最新の openclaw をローカルインストールしています...',
+    installing: './app フォルダに検証済みの openclaw (~2026.12.1) をローカルインストールしています...',
     installedOk: 'OpenClaw パッケージのインストールが完了しました。',
     writingCfg: 'ゼロベース設定 ./state/openclaw.json と起動スクリプトを生成しています...',
     doneTitle: 'セットアップ完了！以下の3ステップで SillyTavern から利用できます：',
-    step1Win: '1. 1_Login_Google_Ultra.cmd をダブルクリックして Google AI Ultra アカウントでログインします（複数アカウント追加可）。',
+    step1Win: '1. 1_Login_Google_Ultra.cmd をダブルクリックして Google AI Ultra アカウントでログインします。',
     step2Win: '2. 2_Start_ST_Gateway.cmd   をダブルクリックしてローカルプロキシを起動します（ウィンドウを閉じると完全終了）。',
     step1Posix: '1. ./1_login_google_ultra.sh を実行して Google AI Ultra アカウントでログインします。',
     step2Posix: '2. ./2_start_st_gateway.sh   を実行してローカルプロキシを起動します（Ctrl+C で終了）。',
@@ -76,13 +83,13 @@ const I18N = {
     askProxy: '外网 HTTP 代理地址（直接回车使用默认值；海外直连无需代理请输入 "none"）',
     askPort: '本地反代网关监听端口',
     askToken: '本地酒馆连接密钥 (API Key)',
-    installing: '正在将最新版 openclaw 绿色安装至 ./app 目录（不污染全局环境）...',
+    installing: '正在将经兼容性验证的 openclaw (~2026.12.1) 绿色安装至 ./app 目录（不污染全局环境）...',
     installedOk: 'OpenClaw 核心包安装完成！',
     writingCfg: '正在动态生成零硬编码 ./state/openclaw.json 与纯 ASCII 防乱码启动脚本...',
     doneTitle: '部署大功告成！只需三步即可在酒馆（SillyTavern）畅享 Google AI Ultra 额度：',
-    step1Win: '1. 双击运行  1_Login_Google_Ultra.cmd  登录您的 Google AI Ultra 账号（支持重复运行叠加多个账号）。',
+    step1Win: '1. 双击运行  1_Login_Google_Ultra.cmd  登录您的 Google AI Ultra 账号（建议固定单号使用以防触发风控）。',
     step2Win: '2. 双击运行  2_Start_ST_Gateway.cmd    启动酒馆纯净反代网关（不玩时直接关窗即退，零后台常驻）。',
-    step1Posix: '1. 运行  ./1_login_google_ultra.sh  登录您的 Google AI Ultra 账号（可重复运行添加多账号）。',
+    step1Posix: '1. 运行  ./1_login_google_ultra.sh  登录您的 Google AI Ultra 账号（建议固定单号使用以防触发风控）。',
     step2Posix: '2. 运行  ./2_start_st_gateway.sh    启动酒馆纯净反代网关（Ctrl+C 即可彻底停止）。',
     step3: '3. 打开酒馆顶部的「API 连接」->「Chat Completion」->「Custom (OpenAI-compatible)」填入：',
     apiUrlLabel: '   - 自定义端点 (Base URL)',
@@ -99,11 +106,13 @@ function parseCliArgs(argv) {
     token: undefined,
     yes: false,
     skipInstall: false,
+    latest: false,
     targetDir: REPO_ROOT,
   };
   for (const arg of argv) {
     if (arg === '-y' || arg === '--yes') out.yes = true;
     else if (arg === '--skip-install') out.skipInstall = true;
+    else if (arg === '--latest') out.latest = true;
     else if (arg.startsWith('--lang=')) out.lang = arg.slice(7).trim().toLowerCase();
     else if (arg.startsWith('--proxy=')) out.proxy = arg.slice(8).trim();
     else if (arg.startsWith('--port=')) out.port = Number(arg.slice(7).trim());
@@ -152,7 +161,7 @@ async function detectDefaultProxy() {
   return 'none';
 }
 
-export function buildOpenClawConfig({ baseDir, port = 18789, token = 'st-openclaw-local', proxyUrl = '' }) {
+export function buildOpenClawConfig({ baseDir, port = 18789, token = generateRandomApiToken(), proxyUrl = '' }) {
   const normBase = path.resolve(baseDir).replace(/\\/g, '/');
   const workspacePath = `${normBase}/workspace-empty`;
   const pluginPath = `${normBase}/plugins/st-ultra-pure`;
@@ -371,6 +380,7 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = 'st-opencla
             enabled: true,
             interceptAllOpenAiRequests: true,
             unfoldMultiTurnHistory: true,
+            firstTurnPlaceholder: '[Start]',
             customSystemPrompt: '',
             debugDumpLastPayload: false,
           },
@@ -488,20 +498,36 @@ async function runInteractiveWizard() {
       }
     }
 
-    let token = args.token;
-    if (!token) {
-      if (rl) {
-        const ans = (await rl.question(`${t.askToken} [st-openclaw-local]: `)).trim();
-        token = ans || 'st-openclaw-local';
-      } else {
-        token = 'st-openclaw-local';
-      }
-    }
-
     const baseDir = args.targetDir;
     const appDir = path.join(baseDir, 'app');
     const stateDir = path.join(baseDir, 'state');
     const workspaceDir = path.join(baseDir, 'workspace-empty');
+    const existingCfgPath = path.join(stateDir, 'openclaw.json');
+
+    let defaultToken = '';
+    try {
+      if (fs.existsSync(existingCfgPath)) {
+        const prev = JSON.parse(fs.readFileSync(existingCfgPath, 'utf8'));
+        if (typeof prev?.gateway?.auth?.token === 'string' && prev.gateway.auth.token.trim()) {
+          defaultToken = prev.gateway.auth.token.trim();
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    if (!defaultToken) {
+      defaultToken = generateRandomApiToken();
+    }
+
+    let token = args.token;
+    if (!token) {
+      if (rl) {
+        const ans = (await rl.question(`${t.askToken} [${defaultToken}]: `)).trim();
+        token = ans || defaultToken;
+      } else {
+        token = defaultToken;
+      }
+    }
 
     fs.mkdirSync(appDir, { recursive: true });
     fs.mkdirSync(stateDir, { recursive: true });
@@ -518,7 +544,8 @@ async function runInteractiveWizard() {
 
     if (!args.skipInstall) {
       const ocEntry = path.join(appDir, 'node_modules', 'openclaw', 'openclaw.mjs');
-      if (!fs.existsSync(ocEntry)) {
+      if (!fs.existsSync(ocEntry) || args.latest) {
+        const pkgSpec = args.latest ? 'openclaw@latest' : VERIFIED_OPENCLAW_SPEC;
         console.log(`\n[*] ${t.installing}`);
         const npmCmd = IS_WIN ? 'npm.cmd' : 'npm';
         const env = { ...process.env };
@@ -530,11 +557,11 @@ async function runInteractiveWizard() {
         }
         const res = spawnSync(
           npmCmd,
-          ['install', 'openclaw@latest', '--no-audit', '--no-fund'],
+          ['install', pkgSpec, '--no-audit', '--no-fund'],
           { cwd: appDir, env, stdio: 'inherit', shell: IS_WIN }
         );
         if (res.status !== 0) {
-          throw new Error(`npm install openclaw@latest exited with status ${res.status}`);
+          throw new Error(`npm install ${pkgSpec} exited with status ${res.status}`);
         }
         console.log(`[+] ${t.installedOk}`);
       }

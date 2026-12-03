@@ -4,10 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pluginEntry, {
+  cloneGeminiContentsShallow,
   extractPureTavernSystemPrompt,
   unfoldPackedGeminiContents,
 } from '../plugins/st-ultra-pure/index.mjs';
-import { buildOpenClawConfig, writeLauncherScripts } from '../scripts/setup.mjs';
+import {
+  VERIFIED_OPENCLAW_SPEC,
+  buildOpenClawConfig,
+  generateRandomApiToken,
+  writeLauncherScripts,
+} from '../scripts/setup.mjs';
 
 test('extractPureTavernSystemPrompt strips 100% of OpenClaw base & runtime blocks while keeping SillyTavern prompt & tool_choice hint intact', () => {
   const tavernPrompt = [
@@ -291,4 +297,172 @@ test('interceptAllOpenAiRequests: false restricts interception strictly to st-* 
     sessionKey: 'agent:st-gemini-4-carbon-medium:openai:abc',
   });
   assert.deepEqual(stOut.payload.systemInstruction, { parts: [{ text: 'ST Prompt' }] });
+});
+
+test('Fail-Safe extractor: full OpenClaw 2026.12 empty base still yields 0 bytes, while renamed future host heading preserves character card intact', () => {
+  const realFullOpenClawEmptyBase = [
+    'You are a personal assistant running inside OpenClaw.',
+    '## Execution Bias',
+    '- Act now on actionable requests using available tools.',
+    '## Promised Work',
+    '- User corrections update the active task.',
+    '## Runtime Context',
+    'Separate runtime-context messages are application context.',
+    '## Workspace',
+    'Working directory: /tmp/workspace-empty',
+    '## Workspace Files (injected)',
+    'User-editable; OpenClaw loads below as Project Context.',
+    '',
+    '<!-- OPENCLAW_CACHE_BOUNDARY -->',
+    '',
+    '## Tooling',
+    'Tools policy-filtered.',
+    '## Tool Call Style',
+    '- Run routine low-risk calls silently.',
+    '## Care',
+    '- Inspect and preserve/merge config/scheduler edits.',
+    '## OpenClaw Control',
+    'Do not invent commands.',
+    '## Documentation',
+    'Docs: https://docs.openclaw.ai',
+    '## Assistant Output Directives',
+    '- Media attachment: own line MEDIA:<path-or-url>.',
+    '## Messaging',
+    '- Current-session final text normally routes to source.',
+    '## Runtime',
+    'Current model identity: google/gemini-4-carbon.',
+    'Reasoning=off; hidden unless on/stream.',
+    'Runtime: agent=st-gemini-4-carbon-medium | host=local | model=google/gemini-4-carbon',
+  ].join('\n');
+
+  // 1. No SillyTavern system prompt -> strict 0-byte passthrough
+  assert.equal(extractPureTavernSystemPrompt(realFullOpenClawEmptyBase), '');
+
+  // 2. Future host renames `## Conversation Context` to `## Inbound System Prompt` -> Fail-Safe preserves card!
+  const futureRenamedHostSys = [
+    'You are a personal assistant running inside OpenClaw.',
+    '## Execution Bias',
+    '- Act now.',
+    '## Workspace',
+    'Working directory: /tmp/workspace-empty',
+    '<!-- OPENCLAW_CACHE_BOUNDARY -->',
+    '## Messaging',
+    '- Route to source.',
+    '## Inbound System Prompt',
+    '<character>\nName: Lyra\nLore: Starlight Archivist\n</character>',
+    '## Runtime',
+    'Reasoning=medium; hidden unless on/stream.',
+    'Runtime: agent=st-gemini-4-carbon-medium | host=local | model=google/gemini-4-carbon',
+  ].join('\n');
+
+  const preserved = extractPureTavernSystemPrompt(futureRenamedHostSys);
+  assert.equal(preserved.includes('<character>\nName: Lyra\nLore: Starlight Archivist\n</character>'), true);
+  assert.equal(preserved.includes('You are a personal assistant'), false);
+  assert.equal(preserved.includes('Reasoning=medium'), false);
+});
+
+test('cloneGeminiContentsShallow avoids copying large inlineData buffers while guaranteeing zero mutation of origPayload', () => {
+  const bigImagePart = {
+    inlineData: {
+      mimeType: 'image/png',
+      data: 'A'.repeat(65536),
+    },
+  };
+  const origPayload = {
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: '[Wed 2026-12-03 12:00 UTC] Describe this painting.' }, bigImagePart],
+      },
+      {
+        role: 'user',
+        parts: [{ text: 'And pay attention to the lighting.' }],
+      },
+    ],
+    systemInstruction: {
+      parts: [{ text: 'You are a personal assistant running inside OpenClaw.\n## Runtime\nModel: google/gemini-4-carbon' }],
+    },
+  };
+  const snapshotBefore = JSON.stringify(origPayload);
+
+  const hooks = new Map();
+  pluginEntry.register({
+    pluginConfig: { enabled: true },
+    on(name, fn) {
+      hooks.set(name, fn);
+    },
+  });
+
+  const res = hooks.get('before_model_request')(
+    { runtime: 'embedded', provider: 'google', model: 'gemini-4-carbon', payload: origPayload },
+    { agentId: 'st-gemini-4-carbon-medium', sessionKey: 'agent:st-gemini-4-carbon-medium:openai:img' }
+  );
+
+  // Zero mutation on origPayload
+  assert.equal(JSON.stringify(origPayload), snapshotBefore);
+  // Large inlineData object is reused by reference without expensive deep-copying
+  const outImgPart = res.payload.contents[0].parts.find(p => p.inlineData);
+  assert.equal(outImgPart.inlineData, bigImagePart.inlineData);
+  assert.equal(cloneGeminiContentsShallow(origPayload.contents)[0].parts[1].inlineData, bigImagePart.inlineData);
+});
+
+test('strict space-aligned history regex ignores bare YAML User:/Assistant: keys and supports custom firstTurnPlaceholder', () => {
+  const rawWithYamlStatus = [
+    {
+      role: 'user',
+      parts: [
+        {
+          text: [
+            '[Chat messages since your last reply - for context]',
+            'Assistant: Welcome! Here is the status block:',
+            '```yaml',
+            'User:',
+            '  HP: 100',
+            'Assistant:',
+            '  Affection: Warm',
+            '```',
+            'User: Looks great!',
+            '',
+            '[Current message - respond to this]',
+            'User: Let us head out.',
+          ].join('\n'),
+        },
+      ],
+    },
+  ];
+
+  const unfolded = unfoldPackedGeminiContents(rawWithYamlStatus, true, '[开始]');
+  assert.deepEqual(unfolded, [
+    { role: 'user', parts: [{ text: '[开始]' }] },
+    {
+      role: 'model',
+      parts: [
+        {
+          text: [
+            'Welcome! Here is the status block:',
+            '```yaml',
+            'User:',
+            '  HP: 100',
+            'Assistant:',
+            '  Affection: Warm',
+            '```',
+          ].join('\n'),
+        },
+      ],
+    },
+    { role: 'user', parts: [{ text: 'Looks great!\n\nLet us head out.' }] },
+  ]);
+});
+
+test('generateRandomApiToken produces unique high-entropy st-oc-* tokens and VERIFIED_OPENCLAW_SPEC pins ~2026.12.1', () => {
+  const t1 = generateRandomApiToken();
+  const t2 = generateRandomApiToken();
+  assert.match(t1, /^st-oc-[A-Za-z0-9_-]{24}$/);
+  assert.match(t2, /^st-oc-[A-Za-z0-9_-]{24}$/);
+  assert.notEqual(t1, t2);
+  assert.equal(VERIFIED_OPENCLAW_SPEC, 'openclaw@~2026.12.1');
+
+  const defaultCfg = buildOpenClawConfig({ baseDir: '/opt/oc-test' });
+  assert.match(defaultCfg.gateway.auth.token, /^st-oc-[A-Za-z0-9_-]{24}$/);
+  assert.equal(defaultCfg.plugins.entries['st-ultra-pure'].config.firstTurnPlaceholder, '[Start]');
 });

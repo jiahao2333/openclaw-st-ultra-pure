@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.3-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.3)
+[![Version](https://img.shields.io/badge/Version-v1.0.4-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.4)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -48,7 +48,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
   chmod +x setup.sh && ./setup.sh
   ```
 
-向导会自动探测您电脑上正在运行的本地代理端口（如 Clash `7890`、v2rayN `10808` 等；海外直连用户直接输 `none` 即可），自动将最新版 `openclaw` 绿色安装至 `./app`，并根据您当前的文件夹位置动态生成 `./state/openclaw.json` 与 4 个一键启动脚本。
+向导会自动对下载的绿色 Node 运行时执行官方 `SHASUMS256.txt` SHA-256 完整性验签，自动探测本机代理端口（如 Clash `7890`、v2rayN `10808` 等；海外直连直接输 `none`），将经兼容性验证的 `openclaw@~2026.12.1` 绿色安装至 `./app`（如需主动追新可传 `--latest`），并生成带唯一高熵随机密钥（`st-oc-...`）的 `./state/openclaw.json` 与 4 个一键启动脚本。
 
 ### 第 2 步：登录绑定 Google AI Ultra 账号
 
@@ -56,7 +56,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
 - **macOS / Linux 用户**：运行 **`./1_login_google_ultra.sh`**
 
 在自动弹出的浏览器窗口中登录您订阅了 **Google AI Ultra** 的 Google 账号并点击授权即可。
-> 💡 **多号党叠加技巧**：如果您手头有多个 Google AI Ultra 订阅号，只需再次双击运行第 `1` 个脚本登录新号即可！OpenClaw 会按邮箱自动保存多个授权 Profile。*(注：Google OAuth 令牌绑定本机硬件 DPoP 密钥，请勿将 `./state` 目录直接拷给其他电脑，每台电脑各自登录一次即可。)*
+> ⚠️ **账号轮换与风控安全提醒**：虽然 OpenClaw 底层在技术上支持登录多个 Google 账号进行轮换，但**强烈不建议进行多账号轮换**——在同一设备或同一网络环境下频繁切换/轮换多个账号，可能会触发 Google 上游的风控审查或异常限流机制，建议**仅固定绑定单个自用账号**安心使用！*(另注：Google OAuth 令牌绑定本机硬件 DPoP 密钥，请勿将 `./state` 目录直接拷给其他电脑，每台电脑各自登录即可。)*
 
 ### 第 3 步：启动反代网关并在酒馆连接
 
@@ -65,7 +65,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
    - **API 类型 (API)**：`Chat Completion`（聊天补全）
    - **聊天补全源 (Source)**：`Custom (OpenAI-compatible)`（自定义 OpenAI 兼容）
    - **自定义端点 (Base URL)**：`http://127.0.0.1:18789/v1`
-   - **自定义 API 密钥 (API Key)**：`st-openclaw-local`（或您在向导中自定义的密钥）
+   - **自定义 API 密钥 (API Key)**：填入部署完成或网关启动窗口打印的 `st-oc-...` 随机密钥（从旧版升级的用户会自动保留您原先配置的密钥）
 3. 点击 **Connect（连接）**，直接在 **模型（Available Models）下拉菜单** 点选下方任意预置档位即可秒切模型与思考强度！
 
 ---
@@ -108,18 +108,17 @@ Google AI Ultra 计划内包含 **4 个独立每日额度池**（每日太平洋
 
 在实际搭配复杂酒馆（SillyTavern）破限预设、世界书或工具调用预设时，有以下 4 个底层边界细节值得留意：
 
-1. **世界书/预设中的 `## Runtime` 与 `### Message Context` 标题（`v1.0.3+` 已做多行指纹加固）**：
-   - OpenClaw 会在系统提示词尾部拼接自身的环境块（`## Runtime` 与 `### Message Context`）。自 **`v1.0.3`** 起，`extractPureTavernSystemPrompt` 已升级为仅匹配尾部的 OpenClaw 多行机器签名（如 `Reasoning=...`、`Runtime: agent=...`、`openclaw.inbound_meta` 的最后一次出现），因此即使您的酒馆预设或赛博朋克世界书中恰好包含普通的 `## Runtime` 或 `### Message Context` 标题，也**不会发生误截断**（仅需避免在世界书中原样仿写 `Runtime: agent=` 机器元数据行即可）。
-2. **历史聊天正文中行首顶格 `User: ` / `Assistant: ` 的切分逻辑**：
-   - 由于原版 OpenClaw 网关会先把历史多轮消息拍平为纯文本（`[Chat messages since your last reply - for context]`），`parsePackedHistoryTurns` 在还原历史轮次时会按行首匹配 `/^(User|Assistant|Tool(?::[^\s:]+)?):(?: (.*))?$/`（注：`v1.0.3+` 已将末尾的 `[Current message - respond to this]` 当轮最新输入及后置 `user` 破限区独立保护为完整单轮，内部不再切分）。
-   - 日常中文角色扮演完全不受影响；但如果**过往历史楼层**的正文或前置条目里某一行恰好以英文 `User: ` 或 `Assistant: ` 顶格（第 0 列）开头，插件会将其识别为新一轮对话切开。*(若您的特殊预设需要在历史楼层中大量使用英文顶格 `User: ` 剧本格式且不希望切分，可在 `plugins.entries.st-ultra-pure.config` 中设置 `"unfoldMultiTurnHistory": false`。)*
+1. **世界书/预设中的 `## Runtime` 标题与防静默吞卡保护（Fail-Safe `v1.0.4+`）**：
+   - `extractPureTavernSystemPrompt` 仅匹配尾部的 OpenClaw 多行机器签名（`Reasoning=...`、`Runtime: agent=...`、`openclaw.inbound_meta` 的最后一次出现），因此酒馆预设或世界书中包含普通的 `## Runtime` / `### Message Context` 标题绝不会发生误截断。此外，`v1.0.4+` 新增了 **Fail-Safe 防吞卡状态机**：即便未来新版 OpenClaw 修改了 `## Conversation Context` 标题名称，插件也会在剥离已知内置底座后 **100% 原样保留剩余的角色卡与世界书文本**，绝不会发生人设被静默清空的情况。
+2. **历史聊天行首 `User: ` 切分与自定义首轮占位词 `firstTurnPlaceholder`（`v1.0.4+`）**：
+   - `parsePackedHistoryTurns` 在还原历史轮次时已收紧为严格对齐宿主的带空格格式 `/^(User|Assistant|Tool(?::[A-Za-z0-9_.:-]+)?): (.*)$/`——YAML 状态栏里无尾随空格的裸键名 `User:` 绝不会被误切分，且末尾的 `[Current message - respond to this]` 当轮输入及后置破限区已独立保护为完整单轮。
+   - 若过往历史楼层里刻意使用了英文剧本式顶格 `User: `（带空格）且不希望切分，可设置 `"unfoldMultiTurnHistory": false`；对于以 `assistant` 开场白起手的角色卡，您还可通过 `"firstTurnPlaceholder"`（默认 `"[Start]"`，例如可改为 `"[开始]"`）自定义前置对齐占位词。
 3. **「带工具」预设（防截断等）的当轮原生透传与历史归并差异**：
-   - 当酒馆开启**工具调用抗截断**、状态栏或思维链函数调用预设时，当前轮次的 `origPayload.tools` 与 `toolConfig` 会被 **100% 原封不动保留**并正常返回原生流式 `tool_calls`。
-   - 而历史旧轮次里的 `Tool:` 消息在还原时会被转为带 `[Tool:...]` 前缀的 `user` 文本块（而非 Gemini 原生 `functionResponse` 对象结构）——这对防截断、状态栏和思维链预设完全够用，还能**顺带规避 Gemini 4 对历史函数调用与 `thoughtSignature` 严格配对校验引发的 HTTP `400` 报错**。仅当某个多步自治 Agent 插件强依赖历史原生 `functionResponse` 结构回放时才需留意此差异。
-4. **`interceptAllOpenAiRequests` 拦截范围（独立便携版 vs 共用网关版）**：
-   - 在**方式 A（一键绿色便携套件）**中，`interceptAllOpenAiRequests` 默认设为 `true`（无论酒馆里选没选 `st-*` 前缀模型，只要走 `/v1/chat/completions` 均自动净化底座，开箱最省心）。
-   - 如果您采用**方式 B（在已有全局 OpenClaw 中混用）**，同时还要用同一个 OpenClaw 网关连接其他日常 AI 客户端或编程工具，请务必在 `plugins.entries.st-ultra-pure.config` 中保持 `"interceptAllOpenAiRequests": false`（[`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 已默认设为 `false`），这样插件就只会精准净化 `st-*` 开头的酒馆专属档位，绝不影响其他常规会话！
-   - *附赠预填充（Prefill）小贴士*：OpenClaw 的 `/v1/chat/completions` 入口会以最后一条 `user`（或 `tool`）消息作为收尾锚点。若您的预设在尾部使用了 `assistant` 伪 Prefill，只需在其后方紧跟一条轻量 `user` 护尾条目（哪怕只是零宽字符 `user` 块），即可让前面的 `assistant` 伪 Prefill 100% 完整保留。
+   - 当酒馆开启**工具调用抗截断**、状态栏或思维链函数调用预设时，当前轮次的 `origPayload.tools` 与 `toolConfig` 会被 **100% 原封不动保留**并正常返回原生流式 `tool_calls`（同时多模态图片已采用两层浅克隆零拷贝直通，发大图不阻塞主线程）。
+   - 而历史旧轮次里的 `Tool:` 消息在还原时会被转为带 `[Tool:...]` 前缀的 `user` 文本块（而非 Gemini 原生 `functionResponse` 对象结构）——这对防截断、状态栏和思维链预设完全够用，还能**顺带规避 Gemini 4 对历史函数调用与 `thoughtSignature` 严格配对校验引发的 HTTP `400` 报错**。
+4. **`interceptAllOpenAiRequests` 拦截范围与 `@D 0` 深度注入小贴士**：
+   - **方式 A（独立绿色便携套件）**默认 `interceptAllOpenAiRequests: true` 开箱即用；**方式 B（共用全局 OpenClaw 网关）**的 [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 已默认设为 `false`，仅精准净化 `st-*` 酒馆专属档位而不影响其他客户端。
+   - *`@D 0` 与尾部伪 Prefill 贴士*：OpenClaw 的 `/v1/chat/completions` 入口会将所有 `system` / `developer` 消息统一抽离合并至顶部 `systemInstruction`，并以最后一条 `user`（或 `tool`）消息作为收尾锚点。因此对依赖沉底“近因权重”的 `@D 0` 状态栏或导演指令，建议在酒馆中将其注入角色设为 **`User`**；若尾部使用 `assistant` 伪 Prefill，请在其后紧跟一条轻量 `user` 护尾条目。
 
 ---
 

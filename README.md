@@ -4,7 +4,7 @@
 
 **Zero-Overhead SillyTavern (OpenAI-Compatible) Passthrough Plugin & One-Click Portable Gateway Kit for OpenClaw (`Google AI Ultra Plan`)**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.3-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.3)
+[![Version](https://img.shields.io/badge/Version-v1.0.4-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.4)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -48,7 +48,7 @@ No pre-installed Node.js or global CLI required! If your system does not have No
   chmod +x setup.sh && ./setup.sh
   ```
 
-The wizard supports **English / 日本語 / 简体中文**, auto-detects local HTTP proxies (such as `7890`, `10808`, or `"none"` for direct connection), installs `openclaw@latest` locally into `./app`, and generates `./state/openclaw.json` plus four launcher scripts.
+The wizard supports **English / 日本語 / 简体中文**, verifies the official Node.js `SHASUMS256.txt` SHA-256 checksum when downloading a portable runtime, auto-detects local HTTP proxies (such as `7890`, `10808`, or `"none"` for direct connection), installs the verified `openclaw@~2026.12.1` release locally into `./app` (pass `--latest` if you explicitly want bleeding-edge), and generates `./state/openclaw.json` with a unique cryptographically random local API token (`st-oc-...`) plus four launcher scripts.
 
 ### 2. Sign In with Google AI Ultra
 
@@ -56,7 +56,7 @@ The wizard supports **English / 日本語 / 简体中文**, auto-detects local H
 - **macOS / Linux**: Run **`./1_login_google_ultra.sh`**
 
 Sign in with your Google account subscribed to **Google AI Ultra** in the browser window that opens.
-> **Multi-Account Tip**: Have multiple Google AI Ultra accounts? Simply run script `1` again! OpenClaw stores each account as a separate profile by email. *(Note: OAuth tokens are DPoP hardware-bound to your machine; do not copy `./state` across different PCs—just sign in on each machine.)*
+> ⚠️ **Account Rotation & Risk-Control Warning**: Although OpenClaw technically supports adding multiple Google accounts for profile rotation, **multi-account rotation is NOT recommended**—switching or rotating multiple accounts on the same machine/IP may trigger upstream Google risk-control checks or rate/account restrictions. Stick to a single personal account for safe daily use. *(Also note: OAuth tokens are DPoP hardware-bound to your machine; do not copy `./state` across different PCs—sign in directly on each machine.)*
 
 ### 3. Start the Gateway & Connect SillyTavern
 
@@ -65,7 +65,7 @@ Sign in with your Google account subscribed to **Google AI Ultra** in the browse
    - **API**: `Chat Completion`
    - **Chat Completion Source**: `Custom (OpenAI-compatible)`
    - **Custom Endpoint (Base URL)**: `http://127.0.0.1:18789/v1`
-   - **Custom API Key**: `st-openclaw-local` *(or the custom token you chose during setup)*
+   - **Custom API Key**: Copy the `st-oc-...` key printed by the setup wizard or gateway startup banner *(local installations upgraded from earlier versions keep their existing key)*
 3. Click **Connect** and select any pre-configured model + thinking tier directly from SillyTavern's **Available Models** dropdown!
 
 ---
@@ -108,18 +108,18 @@ If you already run a global `openclaw` installation:
 
 When pairing `st-ultra-pure` with complex SillyTavern presets, worldbooks, or tool-calling workflows, keep the following four architectural details in mind:
 
-1. **`## Runtime` & `### Message Context` Tail Stripping (`v1.0.3+` Fingerprint-Hardened)**:
-   - OpenClaw appends its own runtime metadata (`## Runtime` and `### Message Context`) to the end of the system prompt. Starting in **`v1.0.3`**, `extractPureTavernSystemPrompt` matches OpenClaw's multi-line machine signatures (`Reasoning=...` / `Runtime: agent=...` / `openclaw.inbound_meta`) at the tail rather than naive heading strings—so custom worldbooks or cyberpunk cards containing regular `## Runtime` or `### Message Context` headings are preserved intact. Avoid mimicking OpenClaw's exact `Runtime: agent=` metadata line inside a worldbook.
-2. **Column-0 `User: ` / `Assistant: ` Turn Splitting in Historical Messages**:
-   - Because OpenClaw's `/v1/chat/completions` ingress flattens prior conversation history into plain text (`[Chat messages since your last reply - for context]`), `parsePackedHistoryTurns` reconstructs native Gemini multi-turn `contents` by matching column-0 `User: `, `Assistant: `, or `Tool: ` prefixes in historical turns (`[Current message - respond to this]` at the tail—including your latest input and post-history prompts—is kept as a single unsplit turn in `v1.0.3+`).
-   - Normal prose and CJK dialogue are completely unaffected, but if an **earlier historical message** contains a line starting literally at column 0 with English `User: ` or `Assistant: `, it will be split into a separate turn. *(If your preset intentionally embeds script-style `User: ` dialogues across history and prefers a single packed block, set `"unfoldMultiTurnHistory": false` in `plugins.entries.st-ultra-pure.config`.)*
+1. **`## Runtime` & `### Message Context` Tail Stripping + Fail-Safe Card Protection (`v1.0.4+`)**:
+   - OpenClaw appends its own runtime metadata (`## Runtime` and `### Message Context`) to the end of the system prompt. `extractPureTavernSystemPrompt` matches OpenClaw's multi-line machine signatures (`Reasoning=...` / `Runtime: agent=...` / `openclaw.inbound_meta`) at the tail rather than naive heading strings—so custom worldbooks containing regular `## Runtime` or `### Message Context` headings are preserved intact. Furthermore, if a future OpenClaw release ever renames `## Conversation Context`, `v1.0.4+` falls back to stripping known OpenClaw preamble blocks while **preserving all remaining user prompt text intact** so character cards are never silently wiped.
+2. **Column-0 `User: ` / `Assistant: ` Turn Splitting & Custom `firstTurnPlaceholder` (`v1.0.4+`)**:
+   - Because OpenClaw's `/v1/chat/completions` ingress flattens prior conversation history into plain text (`[Chat messages since your last reply - for context]`), `parsePackedHistoryTurns` reconstructs native Gemini multi-turn `contents` by matching column-0 `User: `, `Assistant: `, or `Tool: ` prefixes **followed by a space** (`v1.0.4+` ignores bare YAML keys like `User:` without a trailing space, and keeps `[Current message - respond to this]` at the tail as a single unsplit turn).
+   - Normal prose, YAML status blocks, and CJK dialogue are unaffected; if an **earlier historical message** contains a line starting at column 0 with English `User: ` or `Assistant: ` (with a space), it will split into a new turn (set `"unfoldMultiTurnHistory": false` if undesired). When a chat starts with an `assistant` greeting, you can also customize the synthetic leading user turn via `"firstTurnPlaceholder"` (default `"[Start]"`, e.g. `"[开始]"`).
 3. **Client Tool Passthrough vs. Historical `Tool:` Turn Folding**:
    - When using SillyTavern **anti-truncation tool-calling presets**, status-bar tools, or structured CoT tools, `origPayload.tools` and `toolConfig` pass through 100% natively on the active turn and stream standard OpenAI `tool_calls` SSE chunks back to SillyTavern.
    - Historical `Tool:` messages from *previous* turns are intentionally folded into `[Tool:...]` user text blocks rather than Gemini native `functionResponse` objects. This works seamlessly for anti-truncation, status-bar, and CoT presets while **preventing HTTP `400 INVALID_ARGUMENT` errors** caused by Gemini 4's strict `functionCall` / `thoughtSignature` / `functionResponse` pairing validation. Only multi-step autonomous agent extensions that strictly require native historical `functionResponse` replay would notice this difference.
-4. **`interceptAllOpenAiRequests` Scope (Dedicated Kit vs. Shared Gateway)**:
+4. **`interceptAllOpenAiRequests` Scope & `@D 0` Depth Injection Tip**:
    - In **Method A (Standalone Portable Kit)**, `interceptAllOpenAiRequests` defaults to `true` so every `/v1/chat/completions` request is purified even if you select the default `openclaw` model ID in SillyTavern.
    - If you share a **single global OpenClaw Gateway (Method B)** with non-roleplay coding clients or personal assistants on `/v1/chat/completions`, set `"interceptAllOpenAiRequests": false` in `plugins.entries.st-ultra-pure.config` (already the default in [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json)) so zero-base stripping applies **exclusively** to `st-*` model IDs!
-   - *Bonus Prefill Tip*: OpenClaw's `/v1/chat/completions` ingress anchors on the final `user` (or `tool`) message. If a preset uses an `assistant` pseudo-prefill at the very end of the prompt order, place a lightweight trailing `user` entry (even a zero-width character `[user]` block) right after the `assistant` block so OpenClaw preserves the `assistant` turn 100% intact.
+   - *`@D 0` & Pseudo-Prefill Tip*: OpenClaw's `/v1/chat/completions` ingress hoists all `system` / `developer` messages into top-level `systemInstruction` and anchors the conversation end on the final `user` (or `tool`) message. For in-chat `@D 0` director/status prompts that rely on strong tail recency bias, set their SillyTavern injection role to **`User`**; and if your preset uses an `assistant` pseudo-prefill near the end, keep a lightweight trailing `user` entry right after it.
 
 ---
 

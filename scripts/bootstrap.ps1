@@ -44,9 +44,11 @@ if (-not $SelectedNode) {
   if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $arch = 'arm64' }
   $zipName = "node-$TargetNodeVersion-win-$arch.zip"
   $url = "https://nodejs.org/dist/$TargetNodeVersion/$zipName"
+  $shaUrl = "https://nodejs.org/dist/$TargetNodeVersion/SHASUMS256.txt"
   $runtimeBase = Join-Path $RepoRoot 'runtime'
   New-Item -ItemType Directory -Force -Path $runtimeBase | Out-Null
   $zipPath = Join-Path $runtimeBase $zipName
+  $shaFile = Join-Path $runtimeBase 'SHASUMS256.txt'
 
   Write-Host "[Bootstrap] OpenClaw requires Node.js >= 24.16.0." -ForegroundColor Cyan
   Write-Host "[Bootstrap] Downloading portable Node.js $TargetNodeVersion ($arch) into ./runtime/node ..." -ForegroundColor Cyan
@@ -54,6 +56,31 @@ if (-not $SelectedNode) {
   if ($LASTEXITCODE -ne 0) {
     throw "Failed to download portable Node.js from $url"
   }
+
+  Write-Host "[Bootstrap] Verifying official Node.js SHA-256 checksum ..." -ForegroundColor Cyan
+  & curl.exe -fsSL --retry 3 -o $shaFile $shaUrl
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $shaFile)) {
+    Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+    throw "Failed to download official checksum file from $shaUrl"
+  }
+  $expectedHash = $null
+  foreach ($line in (Get-Content -Path $shaFile -Encoding UTF8)) {
+    if ($line -match '^([0-9a-fA-F]{64})\s+\*?(\S+)$' -and $Matches[2] -eq $zipName) {
+      $expectedHash = $Matches[1].ToLowerInvariant()
+      break
+    }
+  }
+  Remove-Item -Force $shaFile -ErrorAction SilentlyContinue
+  if (-not $expectedHash) {
+    Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+    throw "Could not find official SHA-256 entry for $zipName in $shaUrl"
+  }
+  $actualHash = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
+  if ($actualHash -ne $expectedHash) {
+    Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+    throw "SHA-256 verification failed for $zipName! Expected $expectedHash, got $actualHash"
+  }
+  Write-Host "[Bootstrap] SHA-256 verified OK ($actualHash)." -ForegroundColor Green
 
   $extractTmp = Join-Path $runtimeBase '_extract_tmp'
   if (Test-Path $extractTmp) { Remove-Item -Recurse -Force $extractTmp }

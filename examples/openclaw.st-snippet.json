@@ -8,7 +8,7 @@
     "bind": "loopback",
     "auth": {
       "mode": "token",
-      "token": "st-openclaw-local"
+      "token": "REPLACE_WITH_YOUR_RANDOM_LOCAL_TOKEN"
     },
     "uploads": {
       "enabled": true
@@ -223,6 +223,7 @@
           "enabled": true,
           "interceptAllOpenAiRequests": false,
           "unfoldMultiTurnHistory": true,
+          "firstTurnPlaceholder": "[Start]",
           "customSystemPrompt": "",
           "debugDumpLastPayload": false
         }
