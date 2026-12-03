@@ -218,6 +218,9 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token = 'st-opencla
         systemAgent: {
           agentId: 'main',
         },
+        authInheritance: {
+          agentId: 'main',
+        },
         workspace: workspacePath,
         skipBootstrap: true,
         skipOptionalBootstrapFiles: ['SOUL.md', 'USER.md', 'HEARTBEAT.md', 'IDENTITY.md'],

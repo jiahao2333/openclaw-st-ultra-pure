@@ -64,6 +64,9 @@
       "systemAgent": {
         "agentId": "main"
       },
+      "authInheritance": {
+        "agentId": "main"
+      },
       "skipBootstrap": true,
       "skipOptionalBootstrapFiles": [
         "SOUL.md",

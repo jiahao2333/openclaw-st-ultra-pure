@@ -52,7 +52,8 @@ try {
 
 const MESSAGES = {
   en: {
-    loginBanner: 'Google AI Ultra OAuth Sign-In (Run again anytime to add multiple Google accounts)',
+    loginBanner: 'Google AI Ultra OAuth Sign-In (Shared across all 15 SillyTavern tiers; run again to add multiple accounts)',
+    scopeTip: 'IMPORTANT: Keep "Use your Google Account to access generative AI capabilities" checked on the Google consent page!',
     statusBanner: 'Current Authenticated Accounts & Models:',
     gwBanner: 'SillyTavern Zero-Base Passthrough Gateway (Client Tools / Anti-Truncation Supported)',
     gwHint: 'Keep this window open while using SillyTavern; close it anytime to exit cleanly.',
@@ -60,7 +61,8 @@ const MESSAGES = {
     cliBanner: 'OpenClaw Portable CLI Shell Ready.',
   },
   ja: {
-    loginBanner: 'Google AI Ultra OAuth ログイン（複数アカウントを追加する場合は再実行してください）',
+    loginBanner: 'Google AI Ultra OAuth ログイン（全15モデル枠で自動共有・複数アカウント追加は再実行）',
+    scopeTip: '【重要】Google 認可画面で「Use your Google Account to access generative AI capabilities」に必ずチェックを入れてください！',
     statusBanner: '現在の認証済みアカウントとモデル状態：',
     gwBanner: 'SillyTavern ゼロベース透過プロキシ（クライアント側ツール呼び出し／切断対策対応）',
     gwHint: 'SillyTavern 利用中はこのウィンドウを開いたままにし、終了時は閉じてください。',
@@ -68,7 +70,8 @@ const MESSAGES = {
     cliBanner: 'OpenClaw ポータブル CLI ターミナルが準備完了しました。',
   },
   zh: {
-    loginBanner: 'Google AI Ultra 官方 OAuth 登录向导（有多个订阅号可重复双击共存）',
+    loginBanner: 'Google AI Ultra 官方 OAuth 登录向导（登录一次全部 15 个酒馆档位自动共享，多号可重复双击叠加）',
+    scopeTip: '【重要提示】在 Google 授权页请务必勾选 "Use your Google Account to access generative AI capabilities"！',
     statusBanner: '当前已绑定的账号与模型状态检查：',
     gwBanner: 'SillyTavern 酒馆零底座透明直通网关（原生支持酒馆工具调用抗截断）',
     gwHint: '保持本窗口开启即可在酒馆对话；不玩时直接点击右上角关闭即可彻底退出！',
@@ -108,12 +111,24 @@ const extraArgs = process.argv.slice(3);
 if (mode === 'login') {
   console.log('============================================================================');
   console.log(`  ${t.loginBanner}`);
+  console.log(`  ${t.scopeTip}`);
   console.log('============================================================================\n');
-  const code = runOpenClaw(['models', 'auth', 'login', '--provider', 'google', '--set-default', ...extraArgs]);
+  const code = runOpenClaw([
+    'models',
+    'auth',
+    'login',
+    '--provider',
+    'google',
+    '--method',
+    'oauth',
+    '--agent',
+    'main',
+    ...extraArgs,
+  ]);
   console.log('\n============================================================================');
   console.log(`  ${t.statusBanner}`);
   console.log('============================================================================');
-  runOpenClaw(['models', 'status']);
+  runOpenClaw(['models', 'status', '--agent', 'main']);
   process.exit(code);
 } else if (mode === 'gateway') {
   console.log('============================================================================');

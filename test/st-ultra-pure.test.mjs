@@ -175,6 +175,7 @@ test('buildOpenClawConfig avoids wildcard "*" in tools.deny so clientTools are n
   assert.equal(cfg.tools.deny.includes('group:openclaw'), true);
   assert.equal(cfg.tools.deny.includes('group:plugins'), true);
   assert.equal(cfg.tools.toolSearch, false);
+  assert.equal(cfg.agents.defaults.authInheritance.agentId, 'main');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-st-cmd-test-'));
   try {
