@@ -4,7 +4,7 @@
 
 **Zero-Overhead SillyTavern (OpenAI-Compatible) Passthrough Plugin & One-Click Portable Gateway Kit for OpenClaw (`Google AI Ultra Plan`)**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.8-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.8)
+[![Version](https://img.shields.io/badge/Version-v1.0.9-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -29,7 +29,7 @@ However, connecting **SillyTavern** directly to a stock OpenClaw Gateway suffers
 ## How `st-ultra-pure` Achieves True 0-Byte Overhead
 
 1. **Stage 1 (Explicit `group:*` Built-In Tool Denylist + `toolSearch: false`)**: Disables 100% of OpenClaw's built-in tools (`group:openclaw`, `group:plugins`, `group:fs`, etc.) and `toolSearch` / `codeMode` **without** using wildcard `"*"` or `toolsAllow: []`. When SillyTavern sends plain text, `hasTools: false` (0 tools sent upstream); **when SillyTavern sends its own client `tools` / `tool_choice` (such as anti-truncation function-calling presets), they pass through 100% intact and return native OpenAI `tool_calls` SSE chunks!**
-2. **Stage 2 (`before_model_request`)**: Intercepts the final upstream payload across **Google Interactions API** (`/v1beta/interactions:createPerUserQuota` used by Google AI Ultra OAuth subscriptions: `input` + `system_instruction`) as well as `google-generative-ai` / Vertex (`contents` + `systemInstruction`) and OpenAI transports:
+2. **Stage 2 (`before_model_request`)**: Intercepts the final upstream payload across **Google Interactions API** (`/v1beta/interactions:createPerUserQuota` used by Google AI Ultra OAuth subscriptions: `input` + `system_instruction`), `google-generative-ai` / Vertex (`contents` + `systemInstruction`), OpenAI Chat Completions / Responses API, and Anthropic Messages (preserving Claude Code OAuth headers):
    - **0-Byte Base Overhead**: Strips `<!-- openclaw:attempt:STABLE/DYNAMIC -->` cache boundary comments and extracts *only* SillyTavern's own `system` / `developer` prompts from `## Conversation Context` into `system_instruction` / `systemInstruction` (deleting the field completely when SillyTavern sends none).
    - **Temporal & Sentinel Metadata Purge**: Strips trailing `OpenClaw runtime context: ... End OpenClaw runtime context.` temporal date steps, `⟦openclaw:ctx⟧` JSON metadata blocks, `<active_memory_plugin>` blocks, and envelope timestamps.
    - **Native Multi-Turn Unfolding**: Unfolds OpenClaw's packed `User: / Assistant:` string back into strictly alternating native `{ type: "user_input" | "model_output", content }` steps (or Gemini `contents` turns), automatically handling SillyTavern cards that begin with an `assistant` greeting.

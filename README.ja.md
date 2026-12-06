@@ -4,7 +4,7 @@
 
 **SillyTavern 向け OpenClaw（Google AI Ultra プラン対応）ゼロオーバーヘッド透過プロキシプラグイン＆ワンクリック構築キット**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.8-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.8)
+[![Version](https://img.shields.io/badge/Version-v1.0.9-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -29,7 +29,7 @@ OpenClaw は **Google AI Ultra** サブスクリプションアカウントで�
 ## `st-ultra-pure` の仕組み（完全 0 バイトのベース透過）
 
 1. **第1段階（明示的 `group:*` 内蔵ツール除外 ＋ `toolSearch: false` ・SillyTavern 側ツール呼び出し／切断対策に100%対応）**：クライアント側のツールまでブロックしてしまうワイルドカード `"*"` や `toolsAllow: []` を避け、OpenClaw の全12内蔵ツールグループのみを精密に無効化します。通常の会話では上流へのツール送信は **完全ゼロ（`hasTools: false`）** となり、**SillyTavern 側で「ツール呼び出しによる切断対策（Function Calling プリセット）」や拡張機能の `tools` / `tool_choice` を使用した場合は 100% そのまま Gemini へ透過され、`tool_calls` として正常に返却されます！**
-2. **第2段階（`before_model_request` 最終リクエスト書き換え）**：Google AI Ultra サブスクリプション標準の **Google Interactions API**（`/v1beta/interactions:createPerUserQuota`：`input` + `system_instruction`）および `google-generative-ai` / Vertex（`contents` + `systemInstruction`）の両トランスポートに完全対応し、送信直前のペイロードを精密にクレンジングします：
+2. **第2段階（`before_model_request` 最終リクエスト書き換え）**：Google AI Ultra サブスクリプション標準の **Google Interactions API**（`/v1beta/interactions:createPerUserQuota`：`input` + `system_instruction`）、`google-generative-ai` / Vertex（`contents` + `systemInstruction`）、OpenAI Chat / Responses API、および Anthropic Messages（Claude Code OAuth ヘッダー完全保持）の全トランスポートに対応し、送信直前のペイロードを精密にクレンジングします：
    - **ベースプロンプト 0 バイト残留**：`<!-- openclaw:attempt:STABLE/DYNAMIC -->` キャッシュ境界コメントと OpenClaw 固有の 7,000+ 文字を **100% 除去**し、`## Conversation Context` 内の SillyTavern 自身のプロンプトのみを抽出します（`system` 未送信時は `system_instruction` 自体を削除し、完全な 0 バイト透過を実現）。
    - **隠し日時ブロック `OpenClaw runtime context` ＆ `⟦openclaw:ctx⟧` の完全除去**：末尾に自動追加される `OpenClaw runtime context: ... End OpenClaw runtime context.` 日時ステップや `⟦openclaw:ctx⟧` JSON、タイムスタンプ接頭辞をすべて削除します。
    - **ネイティブ・マルチターン履歴の復元**：平坦化された `User: / Assistant:` 文字列を、Interactions API ネイティブの `{ type: "user_input" | "model_output", content }`（または Gemini `contents`）交互配列へ再展開します（`assistant` の挨拶から始まるキャラカードにも自動対応）。

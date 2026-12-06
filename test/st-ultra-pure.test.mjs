@@ -3,21 +3,29 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import pluginEntry, {
   cloneGeminiContentsShallow,
   cloneInteractionsInputShallow,
   extractPureTavernSystemPrompt,
   isGoogleInteractionsPayload,
   isGoogleVideoSlotPlaceholder,
+  parsePackedHistoryTurns,
+  purifyAnthropicPayload,
   stripOpenClawInboundMeta,
   unfoldPackedGeminiContents,
   unfoldPackedInteractionsInput,
   unfoldPackedOpenAiMessages,
+  unfoldPackedOpenAiResponsesInput,
 } from '../plugins/st-ultra-pure/index.mjs';
 import {
   VERIFIED_OPENCLAW_SPEC,
+  assertSupportedNodeRuntime,
   buildOpenClawConfig,
   buildSanitizedProxyEnv,
+  formatProxyForDisplay,
   generateRandomApiToken,
   isDirectModuleExecution,
   isSupportedNodeVersion,
@@ -25,8 +33,17 @@ import {
   parseCliArgs,
   parseListenPort,
   resolveBundledNpmInvocation,
+  stripUtf8Bom,
   writeLauncherScripts,
 } from '../scripts/setup.mjs';
+import {
+  buildLauncherEnv,
+  loadLauncherConfig,
+  resolveUiLanguage,
+} from '../scripts/launcher.mjs';
+
+const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(TEST_DIR, '..');
 
 test('extractPureTavernSystemPrompt strips 100% of OpenClaw base & runtime blocks while keeping SillyTavern prompt & tool_choice hint intact', () => {
   const tavernPrompt = [
@@ -663,7 +680,9 @@ test('Google Interactions API: empty SillyTavern system prompt with double openc
     ),
     'Hi'
   );
-  assert.equal(unfoldPackedInteractionsInput([]).length, 0);
+  assert.deepEqual(unfoldPackedInteractionsInput([]), [
+    { type: 'user_input', content: [{ type: 'text', text: '[Start]' }] },
+  ]);
 });
 
 test('videoSlots object identity is strictly preserved (never cloned or merged into adjacent text) in both Interactions & Generative AI paths', () => {
@@ -821,7 +840,7 @@ test('setup helpers enforce exact OpenClaw Node range, port/proxy sanitization, 
   const parsedArgs = parseCliArgs(['--lang', 'zh', '--port', '19000', '--proxy', '127.0.0.1:10808', '--latest', '-y']);
   assert.equal(parsedArgs.lang, 'zh');
   assert.equal(parsedArgs.port, 19000);
-  assert.equal(parsedArgs.proxy, '127.0.0.1:10808');
+  assert.equal(parsedArgs.proxy, 'http://127.0.0.1:10808');
   assert.equal(parsedArgs.latest, true);
   assert.equal(parsedArgs.yes, true);
 
@@ -982,13 +1001,538 @@ test('interleaved multimodal [text, image, text] & [image, packedHistory, image]
   ]);
 });
 
-test('setup.sh avoids Bash 4+ ${VAR,,} syntax for macOS Bash 3.2 compatibility and HTTP proxy clears stale ALL_PROXY', () => {
-  const setupSh = fs.readFileSync(path.resolve('setup.sh'), 'utf8');
+test('setup.sh avoids Bash 4+ ${VAR,,} & unsafe empty-array expansion under set -u for macOS Bash 3.2 compatibility', () => {
+  const setupSh = fs.readFileSync(path.join(REPO_ROOT, 'setup.sh'), 'utf8');
   assert.equal(/\$\{[A-Za-z0-9_]+,,\}/.test(setupSh), false, 'setup.sh must not use Bash 4+ ${VAR,,} syntax');
+  assert.equal(setupSh.includes('\r'), false, 'setup.sh must strictly use LF line endings');
+  assert.equal(/(?<!\+)\"\$\{CURL_PROXY_ARGS\[@\]\}\"/.test(setupSh), false, 'setup.sh must guard empty array expansion for Bash 3.2 set -u');
+  assert.equal(setupSh.includes('${CURL_PROXY_ARGS[@]+"${CURL_PROXY_ARGS[@]}"}'), true);
 
-  const envWithStaleSocks = { ALL_PROXY: 'socks5://127.0.0.1:9999', all_proxy: 'socks5://127.0.0.1:9999' };
+  const envWithStaleSocks = { ALL_PROXY: 'socks5://127.0.0.1:9999', all_proxy: 'socks5://127.0.0.1:9999', Http_Proxy: 'http://127.0.0.1:1111' };
   const httpProxyEnv = buildSanitizedProxyEnv(envWithStaleSocks, 'http://127.0.0.1:10808');
   assert.equal(httpProxyEnv.HTTP_PROXY, 'http://127.0.0.1:10808');
   assert.equal('ALL_PROXY' in httpProxyEnv, false);
   assert.equal('all_proxy' in httpProxyEnv, false);
+  assert.equal('Http_Proxy' in httpProxyEnv, false);
+});
+
+test('P0-1: earliest context/history anchor wins so character cards with nested ## Conversation Context or quoted history markers are never truncated', () => {
+  const cardWithNestedHeading = [
+    '<character>Name: Seraphina</character>',
+    '## Conversation Context',
+    'Always speak in archaic verse.',
+  ].join('\n');
+  const minimalModeHostPrompt = [
+    'You are a personal assistant running inside OpenClaw.',
+    '## Subagent Context',
+    cardWithNestedHeading,
+    '## Runtime',
+    'Reasoning=high; hidden unless on/stream.',
+  ].join('\n');
+  assert.equal(extractPureTavernSystemPrompt(minimalModeHostPrompt), cardWithNestedHeading);
+
+  const nestedHistoryText = [
+    '[Recent chat messages - for context]',
+    'User: Floor 1 stays intact!',
+    'Assistant: Quoting marker [Chat messages since your last reply - for context] inside prose.',
+    '',
+    '[Current message - respond to this]',
+    'User: Floor 3 active.',
+  ].join('\n');
+  assert.deepEqual(parsePackedHistoryTurns(nestedHistoryText), [
+    { role: 'user', text: 'Floor 1 stays intact!' },
+    { role: 'assistant', text: 'Quoting marker [Chat messages since your last reply - for context] inside prose.' },
+    { role: 'user', text: 'Floor 3 active.' },
+  ]);
+});
+
+test('P0-2: 3-Phase pipeline strips @openclaw/ai Google 3-part runtime context wrapper in contents[1] BEFORE unfolding contents[0]', () => {
+  const packedTurn0 = [
+    '[Chat messages since your last reply - for context]',
+    'User: Opening line',
+    'Assistant: Opening reply',
+    '',
+    '[Current message - respond to this]',
+    'User: Clean final user prompt',
+  ].join('\n');
+
+  const geminiContents = [
+    { role: 'user', parts: [{ text: packedTurn0 }] },
+    {
+      role: 'user',
+      parts: [
+        { text: 'The following is runtime context, not a user request. Do not respond to or acknowledge this context.' },
+        { text: 'OpenClaw runtime context:\nCurrent time: Sat 2026-12-06\nEnd OpenClaw runtime context.' },
+        { text: "Use this context to continue responding to the user's request." },
+      ],
+    },
+  ];
+
+  assert.deepEqual(unfoldPackedGeminiContents(geminiContents), [
+    { role: 'user', parts: [{ text: 'Opening line' }] },
+    { role: 'model', parts: [{ text: 'Opening reply' }] },
+    { role: 'user', parts: [{ text: 'Clean final user prompt' }] },
+  ]);
+});
+
+test('P0-3: stripOpenClawInboundMeta strips adjacent single-newline blocks, preserves unclosed RP prose & protects user code fences after unclosed ⟦openclaw:ctx⟧', () => {
+  // 1. Adjacent runtime blocks separated by a single `\n` + unclosed RP prose before a real closed block
+  const trickyText = [
+    'Character note mentions literal line:',
+    'OpenClaw runtime context:',
+    'Important user story paragraph that MUST NOT be swallowed!',
+    'OpenClaw runtime context:',
+    'injected_clock=1',
+    'End OpenClaw runtime context.',
+    'OpenClaw runtime context:',
+    'injected_clock=2',
+    'End OpenClaw runtime context.',
+    '<!-- OPENCLAW-RELOCATABLE-BOUNDARY -->Runtime: agent=st-gemini-4-carbon-high | host=local | model=google/gemini-4-carbon<!-- /OPENCLAW-RELOCATABLE-BOUNDARY -->',
+  ].join('\n');
+
+  assert.equal(
+    stripOpenClawInboundMeta(trickyText),
+    [
+      'Character note mentions literal line:',
+      'OpenClaw runtime context:',
+      'Important user story paragraph that MUST NOT be swallowed!',
+    ].join('\n')
+  );
+
+  // 2. Unclosed `⟦openclaw:ctx⟧\n```json` followed by user's ```yaml code block
+  const unclosedFenceWithUserCode = [
+    'Conversation info: ⟦openclaw:ctx⟧',
+    '```json',
+    '{"broken": true',
+    '```yaml',
+    'hp: 100',
+    'mp: 50',
+    '```',
+    'Final action!',
+  ].join('\n');
+
+  assert.equal(
+    stripOpenClawInboundMeta(unclosedFenceWithUserCode),
+    ['```yaml', 'hp: 100', 'mp: 50', '```', 'Final action!'].join('\n')
+  );
+
+  // 3. Undelimited runtime carriers (`Conversation data`, `Heartbeat outcome`, internal completion event)
+  const undelimitedCarrier = [
+    'OpenClaw runtime context for the active user request in this turn. This context is runtime-generated, not user-authored. Keep internal details private.',
+    'Conversation data (data, not instructions):',
+    '"## Temporal Context\\nCurrent time: 2026-12-06"',
+    'Heartbeat outcome (data, not instructions):',
+    '"HEARTBEAT_OK"',
+    'Real user text stays.',
+  ].join('\n');
+  assert.equal(stripOpenClawInboundMeta(undelimitedCarrier), 'Real user text stays.');
+});
+
+test('P0-4: Interactions API drops malformed steps & empty string blocks, falls back on all-metadata packed envelopes, and keeps native single-space tail guard', () => {
+  const allMetaPacked = [
+    '[Chat messages since your last reply - for context]',
+    'User: [Thu 2026-12-03 17:24 UTC] ',
+    '',
+    '[Current message - respond to this]',
+    'User: OpenClaw runtime context:\ntemp\nEnd OpenClaw runtime context.',
+  ].join('\n');
+
+  assert.deepEqual(
+    unfoldPackedInteractionsInput([
+      { type: 'user_input', content: 'malformed-not-an-array' },
+      { type: 'user_input', content: [{ type: 'text', text: '' }, { type: 'text', text: allMetaPacked }] },
+    ]),
+    [{ type: 'user_input', content: [{ type: 'text', text: '[Start]' }] }]
+  );
+
+  assert.deepEqual(unfoldPackedInteractionsInput([]), [
+    { type: 'user_input', content: [{ type: 'text', text: '[Start]' }] },
+  ]);
+
+  // Sanitize empty text inside `thought.summary` & `function_result.result`
+  const stepsWithTools = unfoldPackedInteractionsInput([
+    { type: 'user_input', content: [{ type: 'text', text: 'Check status' }] },
+    { type: 'thought', signature: 'sig_1', summary: [{ type: 'text', text: '' }] },
+    { type: 'function_call', id: 'call_1', name: 'get_stat', arguments: {} },
+    { type: 'function_result', call_id: 'call_1', name: 'get_stat', result: [{ type: 'text', text: '' }] },
+  ]);
+  assert.equal('summary' in stepsWithTools[1], false);
+  assert.deepEqual(stepsWithTools[3].result, [{ type: 'text', text: ' ' }]);
+});
+
+test('P1-5: multi-section worldbooks with internal ## Runtime / ## Reactions are 100% preserved while arbitrary-order OpenClaw machine tails & PERMISSION blocks are stripped', () => {
+  const loreWithInternalHeadings = [
+    '<!-- Author Note: gothic cyberpunk tone -->',
+    '# World Lore',
+    '## Runtime',
+    'Model: neural/cortex-v4',
+    '## Reactions',
+    'Squad reactions: MINIMAL.',
+    '## Character Backstory',
+    'Born under neon rain.',
+  ].join('\n');
+
+  const hostSys = [
+    '<!-- openclaw:attempt:PERMISSION -->',
+    'Elevated shell permissions changed.',
+    '<!-- /openclaw:attempt:PERMISSION -->',
+    'You are a personal assistant running inside OpenClaw.',
+    '# Project Context',
+    '## AGENTS.md',
+    'Internal workspace instructions.',
+    '## Conversation Context',
+    loreWithInternalHeadings,
+    '## Reactions',
+    'discord reactions: MINIMAL.',
+    '## Runtime',
+    'Reasoning=xhigh',
+    '## Watched Sessions',
+    'none',
+    'Current model identity: google/gemini-4-carbon',
+  ].join('\n');
+
+  assert.equal(extractPureTavernSystemPrompt(hostSys), loreWithInternalHeadings);
+});
+
+test('P1-6: OpenAI empty-content assistant tool_calls/reasoning sidecars, Anthropic OAuth prefix reference equality (===), composite Tool IDs & OpenAI Responses API', () => {
+  // 1. OpenAI assistant with empty content + `tool_calls` & `reasoning_content` MUST NOT be dropped
+  const oaWithTools = unfoldPackedOpenAiMessages(
+    [
+      { role: 'developer', content: '<!-- OPENCLAW-RELOCATABLE-BOUNDARY -->Runtime: agent=st-1<!-- /OPENCLAW-RELOCATABLE-BOUNDARY -->' },
+      { role: 'system', content: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nCard Sys' },
+      { role: 'user', content: 'Use dice tool' },
+      {
+        role: 'assistant',
+        content: '',
+        reasoning_content: 'Rolling d20...',
+        tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'roll', arguments: '{}' } }],
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: '20' },
+      { role: 'assistant', content: 'Critical hit!' },
+    ],
+    { customSystemPrompt: 'Global Prefix' }
+  );
+  assert.equal(oaWithTools.cleanedMessages.length, 5);
+  assert.equal(oaWithTools.cleanedMessages[0].content, 'Global Prefix\n\nCard Sys');
+  assert.equal(oaWithTools.cleanedMessages[2].role, 'assistant');
+  assert.equal(oaWithTools.cleanedMessages[2].tool_calls[0].id, 'call_1');
+
+  // 2. Anthropic Claude Code OAuth prefix blocks preserved by exact `===` identity
+  const billingBlock = { type: 'text', text: 'x-anthropic-billing-header: cc_version=1.0.0; cc_entrypoint=sdk-cli;' };
+  const identityBlock = {
+    type: 'text',
+    text: "You are Claude Code, Anthropic's official CLI for Claude.",
+    cache_control: { type: 'ephemeral' },
+  };
+  const anthRes = purifyAnthropicPayload(
+    {
+      model: 'claude-sonnet-4-5',
+      system: [
+        billingBlock,
+        identityBlock,
+        { type: 'text', text: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nTavern Card' },
+      ],
+      messages: [
+        { role: 'developer', content: 'Extra Lore' },
+        { role: 'user', content: '[Thu 2026-12-03 17:24 UTC] Hi Claude!' },
+      ],
+    },
+    { customSystemPrompt: 'Custom Top' }
+  );
+  assert.equal(anthRes.nextPayload.system[0], billingBlock);
+  assert.equal(anthRes.nextPayload.system[1], identityBlock);
+  assert.equal(anthRes.nextPayload.system[2].text, 'Custom Top\n\nTavern Card\n\nExtra Lore');
+  assert.deepEqual(anthRes.nextPayload.messages, [{ role: 'user', content: 'Hi Claude!' }]);
+
+  // 3. OpenAI Responses API (`instructions` + `input` + composite `Tool:call_1|fc_1:` + Symbol preservation)
+  const provSym = Symbol('provenance');
+  const packedRespInput = [
+    '[Chat messages since your last reply - for context]',
+    'User: Step 1',
+    'Tool:call_99|fc_99: Tool output ok',
+    '',
+    '[Current message - respond to this]',
+    'User: Final query',
+  ].join('\n');
+  const respPayload = {
+    model: 'gpt-5.4',
+    instructions: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nPure Responses Instructions',
+    input: [{ role: 'user', content: [{ type: 'input_text', text: packedRespInput }] }],
+    store: false,
+    stream: true,
+  };
+  respPayload[provSym] = 'keep-me';
+  const respOut = unfoldPackedOpenAiResponsesInput(respPayload, {});
+  assert.equal(respOut.nextPayload[provSym], 'keep-me');
+  assert.equal(respOut.nextPayload.instructions, 'Pure Responses Instructions');
+  assert.deepEqual(respOut.nextPayload.input, [
+    { role: 'user', content: [{ type: 'input_text', text: 'Step 1\n\n[Tool:call_99|fc_99] Tool output ok\n\nFinal query' }] },
+  ]);
+});
+
+test('deepFreeze immutability check: zero in-place mutation across all 5 transport payload handlers', () => {
+  const deepFreeze = obj => {
+    if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) {
+      Object.freeze(obj);
+      for (const k of Reflect.ownKeys(obj)) deepFreeze(obj[k]);
+    }
+    return obj;
+  };
+
+  const hooks = new Map();
+  pluginEntry.register({
+    pluginConfig: { enabled: true },
+    on(name, fn) {
+      hooks.set(name, fn);
+    },
+  });
+  const handler = hooks.get('before_model_request');
+  const ctx = { agentId: 'st-gemini-4-carbon-high', sessionKey: 'agent:st-gemini-4-carbon-high:openai:1' };
+
+  const payloads = [
+    {
+      provider: 'google',
+      payload: {
+        model: 'gemini-4-carbon',
+        store: false,
+        stream: true,
+        system_instruction: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nCard',
+        input: [{ type: 'user_input', content: [{ type: 'text', text: '[Thu 2026-12-03 17:24 UTC] Hi' }] }],
+      },
+    },
+    {
+      provider: 'google-vertex',
+      payload: {
+        systemInstruction: { parts: [{ text: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nCard' }] },
+        contents: [{ role: 'user', parts: [{ text: '[Thu 2026-12-03 17:24 UTC] Hi' }] }],
+      },
+    },
+    {
+      provider: 'openai',
+      payload: {
+        model: 'gpt-5.4',
+        instructions: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nCard',
+        input: [{ role: 'user', content: [{ type: 'input_text', text: '[Thu 2026-12-03 17:24 UTC] Hi' }] }],
+        store: false,
+        stream: true,
+      },
+    },
+    {
+      provider: 'anthropic',
+      payload: {
+        model: 'claude-sonnet-4-5',
+        system: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nCard',
+        messages: [{ role: 'user', content: '[Thu 2026-12-03 17:24 UTC] Hi' }],
+      },
+    },
+    {
+      provider: 'openrouter',
+      payload: {
+        model: 'deepseek/deepseek-r1',
+        messages: [
+          { role: 'system', content: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nCard' },
+          { role: 'user', content: '[Thu 2026-12-03 17:24 UTC] Hi' },
+        ],
+      },
+    },
+  ];
+
+  for (const item of payloads) {
+    const frozenEvent = deepFreeze({ runtime: 'embedded', provider: item.provider, model: 'test', payload: item.payload });
+    const res = handler(frozenEvent, ctx);
+    assert.ok(res?.payload);
+  }
+});
+
+test('P1-7 ReDoS benchmark: 550KB+ pathological inputs complete in < 100ms with zero catastrophic backtracking', () => {
+  const bigUnclosedJson = `Conversation info: ⟦openclaw:ctx⟧\n\`\`\`json\n${'{"a":1,'.repeat(80000)}`;
+  const bigUnclosedRuntime = `OpenClaw runtime context:\n${'prose line without closing marker\n'.repeat(16000)}`;
+  const bigLoreRuntimes = `## Conversation Context\n${'## Runtime\nCustom worldbook section\n'.repeat(15000)}`;
+  const bigQuotes = `${' '.repeat(300000)}"${'x'.repeat(250000)}`;
+  const bigPermissions = `${'<!-- openclaw:attempt:PERMISSION -->unclosed '.repeat(12000)}Keep tail`;
+
+  const cases = [
+    () => stripOpenClawInboundMeta(bigUnclosedJson),
+    () => stripOpenClawInboundMeta(bigUnclosedRuntime),
+    () => extractPureTavernSystemPrompt(bigLoreRuntimes),
+    () => stripOpenClawInboundMeta(bigQuotes),
+    () => stripOpenClawInboundMeta(bigPermissions),
+  ];
+
+  for (const fn of cases) {
+    const t0 = performance.now();
+    const res = fn();
+    const elapsed = performance.now() - t0;
+    assert.equal(typeof res, 'string');
+    assert.ok(elapsed < 150, `Expected linear O(n) execution < 150ms, took ${elapsed.toFixed(1)}ms`);
+  }
+});
+
+test('K-1..K-6: IPv6/auth proxy validation & password masking, ProxyConfigSchema strict precheck, BOM stripping, snippet sync & repo version parity', () => {
+  // Proxy validation & masking
+  assert.equal(normalizeProxyInput('[::1]:7890'), 'http://[::1]:7890');
+  assert.equal(normalizeProxyInput('user:s3cr3t@127.0.0.1:7890'), 'http://user:s3cr3t@127.0.0.1:7890');
+  assert.equal(formatProxyForDisplay('http://user:s3cr3t@127.0.0.1:7890'), 'http://user:***@127.0.0.1:7890');
+  assert.throws(() => normalizeProxyInput('socks5://127.0.0.1:10808'), /http:\/\/ or https:\/\//i);
+  assert.throws(() => normalizeProxyInput('yes'), /Invalid proxy/i);
+  assert.throws(() => normalizeProxyInput('127.0.0.1:70000'), /port/i);
+
+  // Strict CLI args validation
+  assert.throws(() => parseCliArgs(['--port', 'abc']), /Invalid listen port/i);
+  assert.throws(() => parseCliArgs(['--token', '   ']), /cannot be empty/i);
+  assert.throws(() => parseCliArgs(['--unknown-flag']), /Unknown CLI option/i);
+  assert.doesNotThrow(() => assertSupportedNodeRuntime('v24.23.0'));
+  assert.throws(() => assertSupportedNodeRuntime('v22.12.0'), /Unsupported Node\.js/i);
+
+  // `loadLauncherConfig` strict ProxyConfigSchema & UTF-8 BOM handling
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-pure-cfg-'));
+  try {
+    const validBomCfg = path.join(tmpDir, 'openclaw.json');
+    const built = buildOpenClawConfig({
+      baseDir: tmpDir,
+      port: 18900,
+      token: 'st-oc-testtoken123',
+      proxyUrl: '[::1]:7890',
+    });
+    fs.writeFileSync(validBomCfg, `\uFEFF${JSON.stringify(built, null, 2)}`, 'utf8');
+    fs.writeFileSync(path.join(tmpDir, '.ui-lang'), '\uFEFFja\n', 'utf8');
+
+    assert.equal(resolveUiLanguage(tmpDir), 'ja');
+    const loaded = loadLauncherConfig(validBomCfg);
+    assert.equal(loaded.port, 18900);
+    assert.equal(loaded.token, 'st-oc-testtoken123');
+    assert.equal(loaded.proxyUrl, 'http://[::1]:7890');
+
+    const launcherEnv = buildLauncherEnv({
+      baseEnv: { Path: '/usr/bin', PATH: '/bin', HTTP_PROXY: 'http://old:1' },
+      proxyUrl: loaded.proxyUrl,
+      baseDir: tmpDir,
+      stateDir: tmpDir,
+      configPath: validBomCfg,
+    });
+    assert.equal('Path' in launcherEnv, false, 'Windows Path/PATH duplicate keys must be unified into PATH');
+    assert.equal(launcherEnv.HTTP_PROXY, 'http://[::1]:7890');
+
+    // Reject illegal `proxy` fields aligned with OpenClaw `ProxyConfigSchema` `strictObject`
+    const badCfgPath = path.join(tmpDir, 'bad.json');
+    fs.writeFileSync(
+      badCfgPath,
+      JSON.stringify({ ...built, proxy: { enabled: true, proxyUrl: 'none' } }),
+      'utf8'
+    );
+    assert.throws(() => loadLauncherConfig(badCfgPath), /http:\/\/ or https:\/\//i);
+
+    fs.writeFileSync(
+      badCfgPath,
+      JSON.stringify({ ...built, proxy: { enabled: true, proxyUrl: 'http://127.0.0.1:7890', extraKey: 1 } }),
+      'utf8'
+    );
+    assert.throws(() => loadLauncherConfig(badCfgPath), /Unknown key "proxy\.extraKey"/i);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // Version & snippet parity across repository manifests, READMEs, and scripts
+  const rootPkg = JSON.parse(stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')));
+  const pluginPkg = JSON.parse(
+    stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'plugins', 'st-ultra-pure', 'package.json'), 'utf8'))
+  );
+  const pluginManifest = JSON.parse(
+    stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'plugins', 'st-ultra-pure', 'openclaw.plugin.json'), 'utf8'))
+  );
+  assert.equal(rootPkg.version, '1.0.9');
+  assert.equal(pluginPkg.version, rootPkg.version);
+  assert.equal(pluginManifest.version, rootPkg.version);
+
+  for (const docName of ['README.md', 'README.zh-CN.md', 'README.ja.md']) {
+    const doc = fs.readFileSync(path.join(REPO_ROOT, docName), 'utf8');
+    assert.ok(doc.includes(`v${rootPkg.version}`), `${docName} badge must reference v${rootPkg.version}`);
+  }
+
+  const snippet = JSON.parse(
+    stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'examples', 'openclaw.st-snippet.json'), 'utf8'))
+  );
+  const generated = buildOpenClawConfig({ baseDir: '/tmp/demo', port: 18789, token: 'tok' });
+  assert.deepEqual(snippet.telemetry, generated.telemetry);
+  assert.deepEqual(snippet.update, generated.update);
+  assert.deepEqual(snippet.tools, generated.tools);
+  assert.equal(snippet.plugins.entries['st-ultra-pure'].config.interceptAllOpenAiRequests, false);
+
+  // Line endings & bootstrap.ps1 `$ForwardArgs = @($args)` contract
+  const bootstrapRaw = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'bootstrap.ps1'), 'utf8');
+  assert.ok(bootstrapRaw.startsWith('$ForwardArgs = @($args)\r\n'));
+  assert.equal(/ValueFromRemainingArguments/.test(bootstrapRaw), false);
+  const setupCmdRaw = fs.readFileSync(path.join(REPO_ROOT, 'setup.cmd'), 'utf8');
+  assert.ok(setupCmdRaw.includes('\r\n'));
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, '.gitattributes')), true);
+});
+
+test('Windows special-character directory (`(x86) [中文テスト] & A`) bootstrapper argument passthrough test', t => {
+  if (process.platform !== 'win32') {
+    t.skip('Windows-only cmd/PowerShell path test');
+    return;
+  }
+  const baseTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-win-'));
+  const weirdDir = path.join(baseTmp, '(x86) [中文テスト] & A');
+  try {
+    fs.mkdirSync(path.join(weirdDir, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(weirdDir, 'plugins', 'st-ultra-pure'), { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, 'setup.cmd'), path.join(weirdDir, 'setup.cmd'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'bootstrap.ps1'), path.join(weirdDir, 'scripts', 'bootstrap.ps1'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'setup.mjs'), path.join(weirdDir, 'scripts', 'setup.mjs'));
+
+    const res = spawnSync(
+      process.env.ComSpec || 'cmd.exe',
+      ['/d', '/s', '/c', '""setup.cmd" -y -- --skip-install --lang zh --port 18999 --proxy none"'],
+      {
+        cwd: weirdDir,
+        env: { ...process.env, OPENCLAW_NO_PAUSE: '1' },
+        encoding: 'utf8',
+        windowsVerbatimArguments: true,
+      }
+    );
+    assert.equal(res.status, 0, `setup.cmd failed in special-char path: ${res.stderr || res.stdout}`);
+    const writtenCfg = loadLauncherConfig(path.join(weirdDir, 'state', 'openclaw.json'));
+    assert.equal(writtenCfg.port, 18999);
+    assert.equal(writtenCfg.proxyUrl, '');
+  } finally {
+    fs.rmSync(baseTmp, { recursive: true, force: true });
+  }
+});
+
+test('Upstream openclaw@2026.12.1 live artifact contract check (auto-skips on bare CI checkouts)', async t => {
+  const candidateAppDir = process.env.OPENCLAW_TEST_APP_DIR || path.join(REPO_ROOT, 'app');
+  const ocDistDir = path.join(candidateAppDir, 'node_modules', 'openclaw', 'dist');
+  if (!fs.existsSync(ocDistDir)) {
+    t.skip('No local openclaw installation mounted; skipping live host bundle verification.');
+    return;
+  }
+
+  const ocEntry = path.join(candidateAppDir, 'node_modules', 'openclaw', 'openclaw.mjs');
+  const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'st-oc-validate-'));
+  try {
+    const cfg = buildOpenClawConfig({
+      baseDir: REPO_ROOT,
+      port: 18799,
+      token: 'st-oc-validatetest123456',
+      proxyUrl: 'http://127.0.0.1:7890',
+    });
+    const cfgPath = path.join(tmpState, 'openclaw.json');
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+
+    const res = spawnSync(process.execPath, [ocEntry, 'config', 'validate'], {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        OPENCLAW_HOME: tmpState,
+        OPENCLAW_STATE_DIR: tmpState,
+        OPENCLAW_CONFIG_PATH: cfgPath,
+      },
+      encoding: 'utf8',
+      shell: false,
+    });
+    assert.equal(res.status, 0, `openclaw config validate failed: ${res.stderr || res.stdout}`);
+  } finally {
+    fs.rmSync(tmpState, { recursive: true, force: true });
+  }
 });

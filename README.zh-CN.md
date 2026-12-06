@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.8-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.8)
+[![Version](https://img.shields.io/badge/Version-v1.0.9-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.9)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -29,7 +29,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
 ## 核心技术特性（真正的 0 字节底座残留）
 
 1. **第一阶段（显式 `group:*` 内置工具组屏蔽 + 关闭 `toolSearch`/`codeMode` · 100% 兼容酒馆工具调用抗截断）**：不使用会误杀客户端工具的通配符 `"*"` 或 `toolsAllow: []`，而是精准屏蔽全部 12 个 OpenClaw 内置工具组。平时纯文本聊天时发往上游为 **0 工具（`hasTools: false`）**；**而当您在酒馆开启「工具调用抗截断 / 函数调用预设」或酒馆扩展插件发送自定义 `tools` 与 `tool_choice` 时，酒馆自身的工具定义会 100% 原封不动透传给 Gemini 并原样流式返回 `tool_calls`，完全不受影响！**
-2. **第二阶段（`before_model_request` 终末请求重写）**：同时全覆盖 Google AI Ultra 订阅默认走的全新 **Google Interactions API**（`/v1beta/interactions:createPerUserQuota`，`input` + `system_instruction` 结构）与传统 `google-generative-ai` / Vertex（`contents` + `systemInstruction`）传输层：
+2. **第二阶段（`before_model_request` 终末请求重写）**：同时全覆盖 Google AI Ultra 订阅默认走的全新 **Google Interactions API**（`/v1beta/interactions:createPerUserQuota`，`input` + `system_instruction` 结构）、传统 `google-generative-ai` / Vertex（`contents` + `systemInstruction`）、OpenAI Chat Completions / Responses API 以及 Anthropic Messages（无损保留 Claude Code OAuth 计费头）传输层：
    - **0 字节底座直通**：自动清除 `<!-- openclaw:attempt:STABLE/DYNAMIC -->` 缓存分界注释，仅将 `## Conversation Context` 中属于酒馆自身的 `system` / `developer` 提示词无损提取进 `system_instruction`，将 7,000+ 字符的 OpenClaw 框架底座 100% 剥离清零（当酒馆未发 `system` 消息时直接删除该字段，做到真正的 **0 字节绝对透明直通**）。
    - **彻底铲除 `OpenClaw runtime context` 与 `⟦openclaw:ctx⟧` 时间块**：精准剔除追加在 `input[1]` 末尾的 `OpenClaw runtime context: ... End OpenClaw runtime context.` 现代日期块、`⟦openclaw:ctx⟧` JSON 与句首时间戳前缀，杜绝古风/奇幻卡时代穿帮并避免卡死多轮展开。
    - **原生多轮对话自动展开**：将压扁的 `User: / Assistant:` 历史重新拆解还原为严格交替的原生 `{ type: "user_input" | "model_output", content }` 步骤（或 Gemini `contents` 数组），完美兼容以 `assistant` 开场白起手的首轮对齐与多模态图片零拷贝传参。

@@ -23,15 +23,17 @@ is_node_compatible() {
 }
 
 CLI_PROXY=""
-ARGS=("$@")
-for (( i=0; i<${#ARGS[@]}; i++ )); do
-  case "${ARGS[$i]}" in
-    --proxy=*) CLI_PROXY="${ARGS[$i]#--proxy=}" ;;
-    --proxy)
-      if (( i + 1 < ${#ARGS[@]} )); then
-        CLI_PROXY="${ARGS[$((i+1))]}"
-      fi
-      ;;
+EXPECT_PROXY_VAL=0
+for arg in ${1+"$@"}; do
+  if [[ "$EXPECT_PROXY_VAL" -eq 1 ]]; then
+    CLI_PROXY="$arg"
+    EXPECT_PROXY_VAL=0
+    continue
+  fi
+  case "$arg" in
+    --) break ;;
+    --proxy=*) CLI_PROXY="${arg#--proxy=}" ;;
+    --proxy) EXPECT_PROXY_VAL=1 ;;
   esac
 done
 
@@ -42,7 +44,7 @@ if [[ -n "$CLI_PROXY" ]]; then
       CURL_PROXY_ARGS=(--noproxy "*")
       ;;
     *)
-      if [[ ! "$CLI_PROXY" =~ ^[A-Za-z0-9]+:// ]]; then
+      if [[ ! "$CLI_PROXY" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]]; then
         CLI_PROXY="http://$CLI_PROXY"
       fi
       CURL_PROXY_ARGS=(--proxy "$CLI_PROXY")
@@ -78,10 +80,10 @@ if [[ -z "$SELECTED_NODE" ]]; then
   mkdir -p "$REPO_ROOT/runtime"
   echo "[Bootstrap] OpenClaw requires Node.js >=24.16.0 <25 || >=26.1.0."
   echo "[Bootstrap] Downloading portable Node.js ${TARGET_NODE_VER} (${OS_TAG}-${ARCH_TAG}) into ./runtime/node ..."
-  curl -fL --retry 3 "${CURL_PROXY_ARGS[@]}" -o "$ARCHIVE_PATH" "$DOWNLOAD_URL"
+  curl -fL --retry 3 ${CURL_PROXY_ARGS[@]+"${CURL_PROXY_ARGS[@]}"} -o "$ARCHIVE_PATH" "$DOWNLOAD_URL"
 
   echo "[Bootstrap] Verifying official Node.js SHA-256 checksum ..."
-  EXPECTED_SHA="$(curl -fsSL --retry 3 "${CURL_PROXY_ARGS[@]}" "$SHASUMS_URL" | awk -v f="$ARCHIVE_NAME" '$2 == f || $2 == ("*" f) { print tolower($1); exit }')"
+  EXPECTED_SHA="$(curl -fsSL --retry 3 ${CURL_PROXY_ARGS[@]+"${CURL_PROXY_ARGS[@]}"} "$SHASUMS_URL" | awk -v f="$ARCHIVE_NAME" '$2 == f || $2 == ("*" f) { print tolower($1); exit }')"
   if [[ -z "$EXPECTED_SHA" ]]; then
     rm -f "$ARCHIVE_PATH"
     echo "[Bootstrap] ERROR: Could not locate official SHA-256 entry for ${ARCHIVE_NAME} in ${SHASUMS_URL}." >&2
@@ -113,4 +115,4 @@ if [[ -z "$SELECTED_NODE" ]]; then
 fi
 
 export PATH="$(dirname "$SELECTED_NODE"):$PATH"
-exec "$SELECTED_NODE" "$REPO_ROOT/scripts/setup.mjs" "$@"
+exec "$SELECTED_NODE" "$REPO_ROOT/scripts/setup.mjs" ${1+"$@"}

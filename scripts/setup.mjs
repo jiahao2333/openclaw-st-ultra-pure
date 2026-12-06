@@ -42,6 +42,10 @@ export const BUILTIN_TOOL_DENYLIST = [
   'structured_output',
 ];
 
+export function stripUtf8Bom(text) {
+  return String(text ?? '').replace(/^\uFEFF/, '');
+}
+
 export function generateRandomApiToken() {
   return `st-oc-${crypto.randomBytes(18).toString('base64url')}`;
 }
@@ -63,48 +67,159 @@ export function isSupportedNodeVersion(versionStr) {
   return false;
 }
 
-export function parseListenPort(raw, fallback = 18789) {
-  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
-  const num = Number(String(raw).trim());
-  if (!Number.isInteger(num) || num < 1 || num > 65535) return fallback;
+export function assertSupportedNodeRuntime(versionStr = process.version) {
+  if (!isSupportedNodeVersion(versionStr)) {
+    throw new Error(
+      `Unsupported Node.js runtime ${versionStr}. OpenClaw requires Node.js >=24.16.0 <25 || >=26.1.0.`
+    );
+  }
+}
+
+export function parseListenPort(raw, ...rest) {
+  const fallback = rest.length > 0 ? rest[0] : 18789;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    if (fallback === undefined) {
+      throw new Error('Listen port cannot be empty (expected integer 1..65535).');
+    }
+    return fallback;
+  }
+  const s = String(raw).trim();
+  if (!/^\d+$/.test(s)) {
+    if (fallback === undefined) {
+      throw new Error(`Invalid listen port "${raw}" (expected integer 1..65535).`);
+    }
+    return fallback;
+  }
+  const num = Number(s);
+  if (!Number.isInteger(num) || num < 1 || num > 65535) {
+    if (fallback === undefined) {
+      throw new Error(`Listen port out of range: "${raw}" (expected 1..65535).`);
+    }
+    return fallback;
+  }
   return num;
 }
 
+/**
+ * Normalize and strictly validate an outbound HTTP/HTTPS proxy URL aligned with OpenClaw's `ProxyConfigSchema`:
+ * - Empty / `"none"` / `"direct"` -> `""`
+ * - Bare `host:port`, bare IPv6 `[::1]:7890`, or bare `user:pass@host:port` -> prepends `http://`
+ * - Rejects `socks5://` (unsupported by OpenClaw `ProxyConfigSchema`), invalid ports (`0`, `>65535`), and garbage strings.
+ */
 export function normalizeProxyInput(raw) {
   const s = String(raw ?? '').trim();
   if (!s || s.toLowerCase() === 'none' || s.toLowerCase() === 'direct') return '';
-  if (/^https?:\/\//i.test(s) || /^socks5h?:\/\//i.test(s)) return s;
-  if (/^[A-Za-z0-9._-]+:\d{1,5}$/.test(s)) return `http://${s}`;
-  return s;
+
+  if (/^socks\d*[a-z]*:\/\//i.test(s)) {
+    throw new Error(
+      `Unsupported proxy protocol in "${s}": OpenClaw ProxyConfigSchema only accepts http:// or https:// URLs (e.g. http://127.0.0.1:7890 or http://127.0.0.1:10809).`
+    );
+  }
+
+  let candidate = s;
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(candidate)) {
+    if (
+      /^(?:[^/\s@]+@)?(?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9._-]+):\d+$/.test(candidate)
+    ) {
+      candidate = `http://${candidate}`;
+    } else {
+      throw new Error(
+        `Invalid proxy URL "${s}". Expected http://host:port, https://host:port, [::1]:7890, or "none".`
+      );
+    }
+  }
+
+  const explicitPortMatch = candidate.match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^/?#@]*@)?(?:\[[^\]]+\]|[^/:?#]+):(\d+)(?:[/?#]|$)/);
+  if (explicitPortMatch) {
+    const pNum = Number(explicitPortMatch[1]);
+    if (!Number.isInteger(pNum) || pNum < 1 || pNum > 65535) {
+      throw new Error(`Invalid proxy port in "${s}" (expected 1..65535).`);
+    }
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new Error(
+      `Invalid proxy URL "${s}". Expected http://host:port, https://host:port, [::1]:7890, or "none".`
+    );
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Invalid proxy protocol "${parsed.protocol}" in "${s}". Only http:// and https:// are supported.`
+    );
+  }
+  if (!parsed.hostname) {
+    throw new Error(`Proxy URL "${s}" is missing a valid hostname.`);
+  }
+  if (parsed.port) {
+    const pNum = Number(parsed.port);
+    if (!Number.isInteger(pNum) || pNum < 1 || pNum > 65535) {
+      throw new Error(`Invalid proxy port "${parsed.port}" in "${s}" (expected 1..65535).`);
+    }
+  }
+
+  // Strip trailing slash only when path is bare `/` with no query/hash for clean config representation
+  if (parsed.pathname === '/' && !parsed.search && !parsed.hash && !candidate.endsWith('/')) {
+    return parsed.toString().replace(/\/$/, '');
+  }
+  return parsed.toString();
+}
+
+export function formatProxyForDisplay(proxyUrl) {
+  const s = String(proxyUrl ?? '').trim();
+  if (!s) return 'Direct';
+  try {
+    const u = new URL(s);
+    if (u.password) {
+      u.password = '***';
+    }
+    const formatted = u.toString();
+    return u.pathname === '/' && !u.search && !u.hash && !s.endsWith('/')
+      ? formatted.replace(/\/$/, '')
+      : formatted;
+  } catch {
+    return s.replace(/(:\/\/[^:/?#\s]+:)[^@/?#\s]+(@)/, '$1***$2');
+  }
 }
 
 export function buildSanitizedProxyEnv(baseEnv, proxyUrl) {
-  const env = { ...baseEnv };
+  const env = {};
+  const pathValues = [];
+
+  for (const [k, v] of Object.entries(baseEnv || {})) {
+    const lower = k.toLowerCase();
+    if (
+      lower === 'http_proxy' ||
+      lower === 'https_proxy' ||
+      lower === 'all_proxy' ||
+      lower === 'no_proxy' ||
+      lower === 'cgi_http_proxy' ||
+      lower === 'npm_config_proxy' ||
+      lower === 'npm_config_https_proxy' ||
+      lower.startsWith('openclaw_proxy')
+    ) {
+      continue;
+    }
+    if (lower === 'path') {
+      if (typeof v === 'string' && v.length > 0) pathValues.push(v);
+      continue;
+    }
+    env[k] = v;
+  }
+
+  if (pathValues.length > 0) {
+    env.PATH = pathValues.join(path.delimiter);
+  }
+
   const cleanProxy = normalizeProxyInput(proxyUrl);
-  const proxyKeys = [
-    'HTTP_PROXY',
-    'http_proxy',
-    'HTTPS_PROXY',
-    'https_proxy',
-    'ALL_PROXY',
-    'all_proxy',
-    'npm_config_proxy',
-    'npm_config_https_proxy',
-  ];
-  if (!cleanProxy) {
-    for (const k of proxyKeys) delete env[k];
-  } else {
+  if (cleanProxy) {
     env.HTTP_PROXY = cleanProxy;
     env.http_proxy = cleanProxy;
     env.HTTPS_PROXY = cleanProxy;
     env.https_proxy = cleanProxy;
-    if (/^socks5h?:\/\//i.test(cleanProxy)) {
-      env.ALL_PROXY = cleanProxy;
-      env.all_proxy = cleanProxy;
-    } else {
-      delete env.ALL_PROXY;
-      delete env.all_proxy;
-    }
     env.npm_config_proxy = cleanProxy;
     env.npm_config_https_proxy = cleanProxy;
   }
@@ -114,42 +229,98 @@ export function buildSanitizedProxyEnv(baseEnv, proxyUrl) {
 }
 
 /**
- * Locate `npm-cli.js` bundled next to the active `node` binary so we can invoke npm via
- * `spawnSync(process.execPath, [npmCliJs, ...], { shell: false })`—eliminating Windows `[DEP0190]`
- * deprecation warnings and special-character (`&`, `(`, `)`) path injection hazards.
+ * Locate `npm-cli.js` bundled next to `node` or on `PATH` so npm is ALWAYS invoked with `shell: false`—
+ * completely eliminating Node `[DEP0190]` warnings and special-character (`&`, `(`, `)`) injection hazards.
  */
-export function resolveBundledNpmInvocation(nodeExecPath = process.execPath) {
+export function resolveBundledNpmInvocation(nodeExecPath = process.execPath, env = process.env) {
   const nodeDir = path.dirname(nodeExecPath);
   const candidates = [
     path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
     path.join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
   ];
+
+  const pathVar = env?.PATH || env?.Path || '';
+  for (const dir of String(pathVar).split(path.delimiter).filter(Boolean)) {
+    candidates.push(path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+    candidates.push(path.join(dir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+  }
+
   for (const c of candidates) {
     if (fs.existsSync(c)) {
-      return { command: nodeExecPath, prefixArgs: [c], shell: false };
+      return { command: nodeExecPath, prefixArgs: [c], npmCliPath: c, shell: false };
     }
   }
-  return { command: IS_WIN ? 'npm.cmd' : 'npm', prefixArgs: [], shell: IS_WIN };
+
+  if (IS_WIN) {
+    const comspec = env?.ComSpec || env?.COMSPEC || path.join(env?.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+    return {
+      command: comspec,
+      prefixArgs: ['/d', '/s', '/c', 'npm.cmd'],
+      npmCliPath: '',
+      shell: false,
+      windowsCmdFallback: true,
+    };
+  }
+  return { command: 'npm', prefixArgs: [], npmCliPath: '', shell: false };
+}
+
+export function runBundledNpm(args, { cwd, env = process.env, nodeExecPath = process.execPath, stdio = 'inherit' } = {}) {
+  const inv = resolveBundledNpmInvocation(nodeExecPath, env);
+  if (inv.windowsCmdFallback) {
+    for (const a of args) {
+      if (/[&|<>^%\r\n"]/.test(String(a))) {
+        throw new Error(`Unsafe argument character for Windows cmd fallback: ${a}`);
+      }
+    }
+    const cmdLine = `"npm.cmd ${args.map(a => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}"`;
+    return spawnSync(inv.command, ['/d', '/s', '/c', cmdLine], {
+      cwd,
+      env,
+      stdio,
+      shell: false,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawnSync(inv.command, [...inv.prefixArgs, ...args], {
+    cwd,
+    env,
+    stdio,
+    shell: false,
+  });
 }
 
 export function ensureOpenClawPostinstall(appDir, nodeExecPath = process.execPath, env = process.env) {
   const ocRoot = path.join(appDir, 'node_modules', 'openclaw');
+  if (!fs.existsSync(ocRoot)) return;
   const pendingMarker = path.join(ocRoot, '.openclaw-lifecycle-pending');
+  const installGuard = path.join(ocRoot, 'dist', 'openclaw-install-guard');
   const postinstallScript = path.join(ocRoot, 'scripts', 'postinstall-bundled-plugins.mjs');
-  if (fs.existsSync(pendingMarker) && fs.existsSync(postinstallScript)) {
-    spawnSync(nodeExecPath, [postinstallScript], {
+  if ((fs.existsSync(pendingMarker) || !fs.existsSync(installGuard)) && fs.existsSync(postinstallScript)) {
+    const npmInv = resolveBundledNpmInvocation(nodeExecPath, env);
+    const childEnv = {
+      ...env,
+      ...(npmInv.npmCliPath ? { npm_execpath: npmInv.npmCliPath } : {}),
+    };
+    const res = spawnSync(nodeExecPath, [postinstallScript], {
       cwd: ocRoot,
-      env,
+      env: childEnv,
       stdio: 'inherit',
       shell: false,
     });
+    if (res.error) {
+      throw res.error;
+    }
+    if (res.status !== 0) {
+      throw new Error(`OpenClaw postinstall script exited with status ${res.status}`);
+    }
   }
 }
 
 const I18N = {
   en: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — Zero-Overhead Setup Wizard',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — Zero-Overhead Setup Wizard (v1.0.9)',
     askProxy: 'Outbound HTTP proxy URL (press Enter for default, or type "none" for direct connection)',
+    invalidProxy: 'Invalid proxy URL. Use http://127.0.0.1:7890, [::1]:7890, or "none" (socks5:// is not supported by OpenClaw).',
     askPort: 'Local Gateway listen port',
     askToken: 'Local API Bearer Key for SillyTavern',
     installing: 'Installing verified openclaw (2026.12.1) into ./app (self-contained)...',
@@ -166,8 +337,9 @@ const I18N = {
     modelHint: '   - Click Connect and pick any openclaw/st-gemini-* model + thinking tier from the dropdown!',
   },
   ja: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — ゼロオーバーヘッド自動構築ウィザード',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — ゼロオーバーヘッド自動構築ウィザード (v1.0.9)',
     askProxy: '外部接続用 HTTP プロキシ URL（Enter で既定値、直接接続する場合は "none" と入力）',
+    invalidProxy: '無効なプロキシ URL です。http://127.0.0.1:7890、[::1]:7890、または "none" を入力してください（socks5:// は非対応）。',
     askPort: 'ローカル Gateway 待受ポート番号',
     askToken: 'SillyTavern 接続用ローカル API キー',
     installing: './app フォルダに検証済みの openclaw (2026.12.1) をローカルインストールしています...',
@@ -184,8 +356,9 @@ const I18N = {
     modelHint: '   - Connect を押すと、モデル一覧から openclaw/st-gemini-*（思考レベル別）をそのまま選択できます！',
   },
   zh: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — 酒馆零底座透明反代一键部署向导',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — 酒馆零底座透明反代一键部署向导 (v1.0.9)',
     askProxy: '外网 HTTP 代理地址（直接回车使用默认值；海外直连无需代理请输入 "none"）',
+    invalidProxy: '代理地址格式无效：请填写 http://127.0.0.1:7890、[::1]:7890 或 "none"（OpenClaw 仅支持 HTTP/HTTPS 代理，v2rayN 请填 HTTP 端口如 10809）。',
     askPort: '本地反代网关监听端口',
     askToken: '本地酒馆连接密钥 (API Key)',
     installing: '正在将经兼容性验证的 openclaw (2026.12.1) 绿色安装至 ./app 目录（不污染全局环境）...',
@@ -203,6 +376,14 @@ const I18N = {
   },
 };
 
+function normalizeSupportedLang(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'en') return 'en';
+  if (s === 'ja' || s === 'jp') return 'ja';
+  if (s === 'zh' || s === 'zh-cn' || s === 'zh_cn') return 'zh';
+  throw new Error(`Unsupported --lang value "${raw}" (expected: en, ja, or zh).`);
+}
+
 export function parseCliArgs(argv) {
   const out = {
     lang: '',
@@ -214,21 +395,59 @@ export function parseCliArgs(argv) {
     latest: false,
     targetDir: REPO_ROOT,
   };
+
+  const readRequiredVal = (flag, idx) => {
+    if (idx + 1 >= argv.length) {
+      throw new Error(`Missing value for CLI option ${flag}`);
+    }
+    return argv[idx + 1];
+  };
+
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '-y' || arg === '--yes') out.yes = true;
-    else if (arg === '--skip-install') out.skipInstall = true;
-    else if (arg === '--latest') out.latest = true;
-    else if (arg.startsWith('--lang=')) out.lang = arg.slice(7).trim().toLowerCase();
-    else if (arg === '--lang' && i + 1 < argv.length) out.lang = argv[++i].trim().toLowerCase();
-    else if (arg.startsWith('--proxy=')) out.proxy = arg.slice(8).trim();
-    else if (arg === '--proxy' && i + 1 < argv.length) out.proxy = argv[++i].trim();
-    else if (arg.startsWith('--port=')) out.port = parseListenPort(arg.slice(7), undefined);
-    else if (arg === '--port' && i + 1 < argv.length) out.port = parseListenPort(argv[++i], undefined);
-    else if (arg.startsWith('--token=')) out.token = arg.slice(8).trim();
-    else if (arg === '--token' && i + 1 < argv.length) out.token = argv[++i].trim();
-    else if (arg.startsWith('--target-dir=')) out.targetDir = path.resolve(arg.slice(13).trim());
-    else if (arg === '--target-dir' && i + 1 < argv.length) out.targetDir = path.resolve(argv[++i].trim());
+    if (arg === '--') continue;
+    if (arg === '-y' || arg === '--yes') {
+      out.yes = true;
+    } else if (arg === '--skip-install') {
+      out.skipInstall = true;
+    } else if (arg === '--latest') {
+      out.latest = true;
+    } else if (arg.startsWith('--lang=')) {
+      out.lang = normalizeSupportedLang(arg.slice(7));
+    } else if (arg === '--lang') {
+      out.lang = normalizeSupportedLang(readRequiredVal('--lang', i));
+      i++;
+    } else if (arg.startsWith('--proxy=')) {
+      out.proxy = normalizeProxyInput(arg.slice(8));
+    } else if (arg === '--proxy') {
+      out.proxy = normalizeProxyInput(readRequiredVal('--proxy', i));
+      i++;
+    } else if (arg.startsWith('--port=')) {
+      out.port = parseListenPort(arg.slice(7), undefined);
+    } else if (arg === '--port') {
+      out.port = parseListenPort(readRequiredVal('--port', i), undefined);
+      i++;
+    } else if (arg.startsWith('--token=')) {
+      const tok = arg.slice(8).trim();
+      if (!tok) throw new Error('--token cannot be empty.');
+      out.token = tok;
+    } else if (arg === '--token') {
+      const tok = String(readRequiredVal('--token', i)).trim();
+      if (!tok) throw new Error('--token cannot be empty.');
+      out.token = tok;
+      i++;
+    } else if (arg.startsWith('--target-dir=')) {
+      const dir = arg.slice(13).trim();
+      if (!dir) throw new Error('--target-dir cannot be empty.');
+      out.targetDir = path.resolve(dir);
+    } else if (arg === '--target-dir') {
+      const dir = String(readRequiredVal('--target-dir', i)).trim();
+      if (!dir) throw new Error('--target-dir cannot be empty.');
+      out.targetDir = path.resolve(dir);
+      i++;
+    } else {
+      throw new Error(`Unknown CLI option: ${arg}`);
+    }
   }
   return out;
 }
@@ -259,21 +478,25 @@ function probeLocalPort(port, timeoutMs = 250) {
 }
 
 async function detectDefaultProxy() {
-  const envProxy = normalizeProxyInput(
+  const rawEnvCandidate =
     process.env.HTTPS_PROXY ||
-      process.env.https_proxy ||
-      process.env.HTTP_PROXY ||
-      process.env.http_proxy ||
-      ''
-  );
-  if (envProxy) {
-    return envProxy;
-  }
-  const commonPorts = [7890, 7897, 10808, 10809, 1080, 2080];
-  for (const p of commonPorts) {
-    if (await probeLocalPort(p)) {
-      return `http://127.0.0.1:${p}`;
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy ||
+    '';
+  if (rawEnvCandidate.trim()) {
+    try {
+      const envProxy = normalizeProxyInput(rawEnvCandidate);
+      if (envProxy) return envProxy;
+    } catch {
+      // Silently ignore unsupported `socks5://` or malformed ambient env vars and fall back to HTTP port probing
     }
+  }
+  const commonPorts = [7890, 10808, 10809, 7897, 1080, 2080];
+  const results = await Promise.all(commonPorts.map(p => probeLocalPort(p)));
+  const hitIdx = results.findIndex(Boolean);
+  if (hitIdx !== -1) {
+    return `http://127.0.0.1:${commonPorts[hitIdx]}`;
   }
   return 'none';
 }
@@ -564,9 +787,9 @@ export function writeLauncherScripts({ baseDir, port, lang = 'en', platform = pr
         'set -euo pipefail',
         'BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
         'if [[ -x "$BASE_DIR/runtime/node/bin/node" ]]; then',
-        `  exec "$BASE_DIR/runtime/node/bin/node" "$BASE_DIR/scripts/launcher.mjs" ${mode} "$@"`,
+        `  exec "$BASE_DIR/runtime/node/bin/node" "$BASE_DIR/scripts/launcher.mjs" ${mode} \${1+"$@"}`,
         'else',
-        `  exec node "$BASE_DIR/scripts/launcher.mjs" ${mode} "$@"`,
+        `  exec node "$BASE_DIR/scripts/launcher.mjs" ${mode} \${1+"$@"}`,
         'fi',
         '',
       ].join('\n');
@@ -596,19 +819,41 @@ export function isDirectModuleExecution(argv1 = process.argv[1], moduleFilename 
 }
 
 async function runInteractiveWizard() {
-  if (!isSupportedNodeVersion(process.version)) {
-    throw new Error(
-      `Unsupported Node.js runtime ${process.version}. OpenClaw requires Node.js >=24.16.0 <25 || >=26.1.0.`
-    );
-  }
+  assertSupportedNodeRuntime(process.version);
 
   const args = parseCliArgs(process.argv.slice(2));
   const rl = !args.yes && process.stdin.isTTY ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
 
   try {
+    const baseDir = args.targetDir;
+    const appDir = path.join(baseDir, 'app');
+    const stateDir = path.join(baseDir, 'state');
+    const workspaceDir = path.join(baseDir, 'workspace-empty');
+    const existingCfgPath = path.join(stateDir, 'openclaw.json');
+
+    let existingCfg = null;
+    try {
+      if (fs.existsSync(existingCfgPath)) {
+        existingCfg = JSON.parse(stripUtf8Bom(fs.readFileSync(existingCfgPath, 'utf8')));
+      }
+    } catch {
+      /* ignore corrupted previous file during fresh setup */
+    }
+
+    let savedLang = '';
+    try {
+      const uiLangFile = path.join(stateDir, '.ui-lang');
+      if (fs.existsSync(uiLangFile)) {
+        const sl = stripUtf8Bom(fs.readFileSync(uiLangFile, 'utf8')).trim().toLowerCase();
+        if (['en', 'ja', 'zh'].includes(sl)) savedLang = sl;
+      }
+    } catch {
+      /* ignore */
+    }
+
     let lang = ['en', 'ja', 'zh'].includes(args.lang) ? args.lang : '';
     if (!lang) {
-      const defLang = detectSystemLang();
+      const defLang = savedLang || detectSystemLang();
       if (rl) {
         console.log('============================================================================');
         console.log('  Select Language / 言語を選択 / 请选择语言:');
@@ -627,44 +872,48 @@ async function runInteractiveWizard() {
     const t = I18N[lang] || I18N.en;
     console.log(`\n=== ${t.banner} ===\n`);
 
-    const detectedProxy = await detectDefaultProxy();
-    let proxyUrl = args.proxy;
-    if (proxyUrl === undefined) {
-      if (rl) {
-        const ans = (await rl.question(`${t.askProxy} [${detectedProxy}]: `)).trim();
-        proxyUrl = ans || detectedProxy;
-      } else {
-        proxyUrl = detectedProxy;
-      }
-    }
-    proxyUrl = normalizeProxyInput(proxyUrl);
-
-    let port = args.port;
-    if (!port) {
-      if (rl) {
-        const ans = (await rl.question(`${t.askPort} [18789]: `)).trim();
-        port = parseListenPort(ans, 18789);
-      } else {
-        port = 18789;
-      }
-    }
-
-    const baseDir = args.targetDir;
-    const appDir = path.join(baseDir, 'app');
-    const stateDir = path.join(baseDir, 'state');
-    const workspaceDir = path.join(baseDir, 'workspace-empty');
-    const existingCfgPath = path.join(stateDir, 'openclaw.json');
-
-    let defaultToken = '';
+    let savedProxy = '';
     try {
-      if (fs.existsSync(existingCfgPath)) {
-        const prev = JSON.parse(fs.readFileSync(existingCfgPath, 'utf8'));
-        if (typeof prev?.gateway?.auth?.token === 'string' && prev.gateway.auth.token.trim()) {
-          defaultToken = prev.gateway.auth.token.trim();
-        }
+      if (existingCfg?.proxy?.enabled && typeof existingCfg?.proxy?.proxyUrl === 'string') {
+        savedProxy = normalizeProxyInput(existingCfg.proxy.proxyUrl);
       }
     } catch {
       /* ignore */
+    }
+
+    let proxyUrl = args.proxy;
+    if (proxyUrl === undefined) {
+      const detectedProxy = savedProxy || (await detectDefaultProxy());
+      if (rl) {
+        for (;;) {
+          const ans = (await rl.question(`${t.askProxy} [${formatProxyForDisplay(detectedProxy) === 'Direct' ? 'none' : formatProxyForDisplay(detectedProxy)}]: `)).trim();
+          const candidate = ans || detectedProxy;
+          try {
+            proxyUrl = normalizeProxyInput(candidate);
+            break;
+          } catch {
+            console.error(`[!] ${t.invalidProxy}`);
+          }
+        }
+      } else {
+        proxyUrl = normalizeProxyInput(detectedProxy);
+      }
+    }
+
+    const savedPort = parseListenPort(existingCfg?.gateway?.port, 18789);
+    let port = args.port;
+    if (!port) {
+      if (rl) {
+        const ans = (await rl.question(`${t.askPort} [${savedPort}]: `)).trim();
+        port = parseListenPort(ans, savedPort);
+      } else {
+        port = savedPort;
+      }
+    }
+
+    let defaultToken = '';
+    if (typeof existingCfg?.gateway?.auth?.token === 'string' && existingCfg.gateway.auth.token.trim()) {
+      defaultToken = existingCfg.gateway.auth.token.trim();
     }
     if (!defaultToken) {
       defaultToken = generateRandomApiToken();
@@ -706,12 +955,13 @@ async function runInteractiveWizard() {
       if (!fs.existsSync(ocEntry) || args.latest) {
         const pkgSpec = args.latest ? 'openclaw@latest' : VERIFIED_OPENCLAW_SPEC;
         console.log(`\n[*] ${t.installing}`);
-        const npmInvoke = resolveBundledNpmInvocation(process.execPath);
-        const res = spawnSync(
-          npmInvoke.command,
-          [...npmInvoke.prefixArgs, 'install', pkgSpec, '--no-audit', '--no-fund'],
-          { cwd: appDir, env: installEnv, stdio: 'inherit', shell: npmInvoke.shell }
-        );
+        const res = runBundledNpm(['install', pkgSpec, '--no-audit', '--no-fund'], {
+          cwd: appDir,
+          env: installEnv,
+          nodeExecPath: process.execPath,
+          stdio: 'inherit',
+        });
+        if (res.error) throw res.error;
         if (res.status !== 0) {
           throw new Error(`npm install ${pkgSpec} exited with status ${res.status}`);
         }
