@@ -1390,7 +1390,7 @@ export function unfoldPackedInteractionsInput(input, unfoldHistory = true, first
   return finalSteps;
 }
 
-function readContentUnionText(val) {
+export function readContentUnionText(val) {
   if (typeof val === 'string') return val;
   if (Array.isArray(val)) {
     return val.map(readContentUnionText).filter(Boolean).join('\n');
@@ -1399,6 +1399,9 @@ function readContentUnionText(val) {
     if (typeof val.text === 'string') return val.text;
     if (Array.isArray(val.parts)) {
       return val.parts.map(readContentUnionText).filter(Boolean).join('\n');
+    }
+    if (Array.isArray(val.content)) {
+      return val.content.map(readContentUnionText).filter(Boolean).join('\n');
     }
   }
   return '';
@@ -1781,7 +1784,7 @@ const pluginEntry = {
 
       // 1. Google Interactions API (`streamGoogleInteractions` / `/v1beta/interactions:createPerUserQuota`)
       if (isGoogleInteractionsPayload(origPayload, event)) {
-        const rawSys = typeof origPayload.system_instruction === 'string' ? origPayload.system_instruction : '';
+        const rawSys = readContentUnionText(origPayload.system_instruction);
         const pureSys = extractPureTavernSystemPrompt(rawSys, cfg.customSystemPrompt);
 
         const nextPayload = copyOwnSymbols(origPayload, { ...origPayload });

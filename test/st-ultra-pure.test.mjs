@@ -14,6 +14,7 @@ import pluginEntry, {
   isGoogleVideoSlotPlaceholder,
   parsePackedHistoryTurns,
   purifyAnthropicPayload,
+  readContentUnionText,
   stripOpenClawInboundMeta,
   unfoldPackedGeminiContents,
   unfoldPackedInteractionsInput,
@@ -21,10 +22,12 @@ import pluginEntry, {
   unfoldPackedOpenAiResponsesInput,
 } from '../plugins/st-ultra-pure/index.mjs';
 import {
+  BUILTIN_TOOL_DENYLIST,
   VERIFIED_OPENCLAW_SPEC,
   assertSupportedNodeRuntime,
   buildOpenClawConfig,
   buildSanitizedProxyEnv,
+  extractExpectedOpenClawVersion,
   formatProxyForDisplay,
   generateRandomApiToken,
   isDirectModuleExecution,
@@ -32,6 +35,7 @@ import {
   normalizeProxyInput,
   parseCliArgs,
   parseListenPort,
+  readInstalledOpenClawVersion,
   resolveBundledNpmInvocation,
   stripUtf8Bom,
   writeLauncherScripts,
@@ -204,7 +208,7 @@ test('buildOpenClawConfig avoids wildcard "*" in tools.deny so clientTools are n
   const cfg = buildOpenClawConfig({
     baseDir: '/opt/openclaw-st',
     port: 18789,
-    token: 'st-openclaw-local',
+    token: 'st-oc-unit-test-token',
     proxyUrl: 'none',
   });
   assert.equal(cfg.tools.deny.includes('*'), false);
@@ -1440,7 +1444,7 @@ test('K-1..K-6: IPv6/auth proxy validation & password masking, ProxyConfigSchema
   const pluginManifest = JSON.parse(
     stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'plugins', 'st-ultra-pure', 'openclaw.plugin.json'), 'utf8'))
   );
-  assert.equal(rootPkg.version, '1.0.9');
+  assert.equal(rootPkg.version, '1.0.10');
   assert.equal(pluginPkg.version, rootPkg.version);
   assert.equal(pluginManifest.version, rootPkg.version);
 
@@ -1449,14 +1453,31 @@ test('K-1..K-6: IPv6/auth proxy validation & password masking, ProxyConfigSchema
     assert.ok(doc.includes(`v${rootPkg.version}`), `${docName} badge must reference v${rootPkg.version}`);
   }
 
+  // Method B (`examples/openclaw.st-snippet.json`) per-agent scope isolation check:
+  // Must NOT disable global `tools`, `browser`, `memory`, or `agents.defaults.skipBootstrap`/`contextInjection`,
+  // so merging into an existing OpenClaw instance preserves `main` personal assistant tools & SOUL.md!
   const snippet = JSON.parse(
     stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'examples', 'openclaw.st-snippet.json'), 'utf8'))
   );
   const generated = buildOpenClawConfig({ baseDir: '/tmp/demo', port: 18789, token: 'tok' });
-  assert.deepEqual(snippet.telemetry, generated.telemetry);
-  assert.deepEqual(snippet.update, generated.update);
-  assert.deepEqual(snippet.tools, generated.tools);
+  assert.equal('tools' in snippet, false, 'Method B snippet must scope tools.deny inside each st-* agent');
+  assert.equal('browser' in snippet, false);
+  assert.equal('memory' in snippet, false);
+  assert.equal('skipBootstrap' in (snippet.agents?.defaults || {}), false);
+  assert.equal('contextInjection' in (snippet.agents?.defaults || {}), false);
   assert.equal(snippet.plugins.entries['st-ultra-pure'].config.interceptAllOpenAiRequests, false);
+
+  const expectedStIds = Object.keys(generated.agents.entries).filter(id => id.startsWith('st-'));
+  assert.deepEqual(Object.keys(snippet.agents.entries), expectedStIds);
+  for (const stId of expectedStIds) {
+    const entry = snippet.agents.entries[stId];
+    assert.equal(entry.workspace, '/ABSOLUTE/PATH/TO/workspace-empty');
+    assert.equal(entry.contextInjection, 'never');
+    assert.deepEqual(entry.skills, []);
+    assert.deepEqual(entry.tools?.deny, BUILTIN_TOOL_DENYLIST);
+    assert.equal(entry.tools?.codeMode, false);
+    assert.equal(entry.tools?.swarm, false);
+  }
 
   // Line endings & bootstrap.ps1 `$ForwardArgs = @($args)` contract
   const bootstrapRaw = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'bootstrap.ps1'), 'utf8');
@@ -1531,8 +1552,106 @@ test('Upstream openclaw@2026.12.1 live artifact contract check (auto-skips on ba
       encoding: 'utf8',
       shell: false,
     });
-    assert.equal(res.status, 0, `openclaw config validate failed: ${res.stderr || res.stdout}`);
+    assert.equal(res.status, 0, `openclaw config validate (Method A) failed: ${res.stderr || res.stdout}`);
+
+    // Also validate Method B (`examples/openclaw.st-snippet.json`) merged alongside a full `main` personal assistant!
+    const rawSnippet = JSON.parse(
+      stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'examples', 'openclaw.st-snippet.json'), 'utf8'))
+    );
+    const normRoot = REPO_ROOT.replace(/\\/g, '/');
+    const modeBCfg = JSON.parse(
+      JSON.stringify(rawSnippet)
+        .replaceAll('/ABSOLUTE/PATH/TO/plugins/st-ultra-pure', `${normRoot}/plugins/st-ultra-pure`)
+        .replaceAll('/ABSOLUTE/PATH/TO/workspace-empty', `${normRoot}/workspace-empty`)
+        .replaceAll('REPLACE_WITH_YOUR_RANDOM_LOCAL_TOKEN', 'st-oc-modebvalidatetest12345')
+    );
+    modeBCfg.agents.entries = {
+      main: {
+        name: 'Personal Daily Assistant',
+        model: 'google/gemini-4-carbon',
+      },
+      ...modeBCfg.agents.entries,
+    };
+    const modeBCfgPath = path.join(tmpState, 'openclaw-modeb.json');
+    fs.writeFileSync(modeBCfgPath, JSON.stringify(modeBCfg, null, 2), 'utf8');
+    const resModeB = spawnSync(process.execPath, [ocEntry, 'config', 'validate'], {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        OPENCLAW_HOME: tmpState,
+        OPENCLAW_STATE_DIR: tmpState,
+        OPENCLAW_CONFIG_PATH: modeBCfgPath,
+      },
+      encoding: 'utf8',
+      shell: false,
+    });
+    assert.equal(resModeB.status, 0, `openclaw config validate (Method B) failed: ${resModeB.stderr || resModeB.stdout}`);
   } finally {
     fs.rmSync(tmpState, { recursive: true, force: true });
   }
+});
+
+test('v1.0.10 hardening: VERIFIED_OPENCLAW_SPEC exact version lock helpers, Interactions ContentUnion system_instruction & Android Termux Bionic guard', () => {
+  // 1. Exact version lock helpers (`VERIFIED_OPENCLAW_SPEC`)
+  assert.equal(extractExpectedOpenClawVersion('openclaw@2026.12.1'), '2026.12.1');
+  assert.equal(extractExpectedOpenClawVersion('@scope/pkg@1.2.3'), '1.2.3');
+  assert.equal(extractExpectedOpenClawVersion('openclaw'), '');
+
+  const tmpApp = fs.mkdtempSync(path.join(os.tmpdir(), 'st-ver-lock-'));
+  try {
+    assert.equal(readInstalledOpenClawVersion(tmpApp), '');
+    const ocPkgDir = path.join(tmpApp, 'node_modules', 'openclaw');
+    fs.mkdirSync(ocPkgDir, { recursive: true });
+    fs.writeFileSync(path.join(ocPkgDir, 'package.json'), '\uFEFF{"name":"openclaw","version":"2026.12.1"}', 'utf8');
+    assert.equal(readInstalledOpenClawVersion(tmpApp), '2026.12.1');
+    assert.equal(readInstalledOpenClawVersion(tmpApp) === extractExpectedOpenClawVersion(VERIFIED_OPENCLAW_SPEC), true);
+
+    fs.writeFileSync(path.join(ocPkgDir, 'package.json'), '{"name":"openclaw","version":"2026.11.0"}', 'utf8');
+    assert.equal(readInstalledOpenClawVersion(tmpApp) === extractExpectedOpenClawVersion(VERIFIED_OPENCLAW_SPEC), false);
+  } finally {
+    fs.rmSync(tmpApp, { recursive: true, force: true });
+  }
+
+  // 2. Google Interactions `system_instruction` defensive `ContentUnion` reading (writes back pure string)
+  assert.equal(
+    readContentUnionText({ role: 'system', content: [{ type: 'text', text: 'Nested content union' }] }),
+    'Nested content union'
+  );
+  const hooks = new Map();
+  pluginEntry.register({
+    pluginConfig: { enabled: true },
+    on(name, fn) {
+      hooks.set(name, fn);
+    },
+  });
+  const handler = hooks.get('before_model_request');
+  const ctx = { agentId: 'st-gemini-4-carbon-high', sessionKey: 'agent:st-gemini-4-carbon-high:openai:1' };
+
+  for (const sysVariant of [
+    [{ type: 'text', text: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nPure Lore Array' }],
+    { parts: [{ text: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nPure Lore Parts' }] },
+  ]) {
+    const out = handler(
+      {
+        runtime: 'embedded',
+        provider: 'google',
+        model: 'gemini-4-carbon',
+        payload: {
+          model: 'gemini-4-carbon',
+          store: false,
+          stream: true,
+          system_instruction: sysVariant,
+          input: [{ type: 'user_input', content: [{ type: 'text', text: 'Hello' }] }],
+        },
+      },
+      ctx
+    );
+    assert.equal(typeof out.payload.system_instruction, 'string');
+    assert.match(out.payload.system_instruction, /^Pure Lore (Array|Parts)$/);
+  }
+
+  // 3. `setup.sh` includes Android Termux Bionic libc guard inside `if [[ -z "$SELECTED_NODE" ]]`
+  const setupSh = fs.readFileSync(path.join(REPO_ROOT, 'setup.sh'), 'utf8');
+  assert.ok(setupSh.includes('TERMUX_VERSION:-'), 'setup.sh must check TERMUX_VERSION for Android Termux');
+  assert.ok(setupSh.includes('pkg update && pkg install -y nodejs'), 'setup.sh must guide Termux users to install native nodejs');
 });

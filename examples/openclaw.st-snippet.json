@@ -1,9 +1,6 @@
 {
   "gateway": {
     "mode": "local",
-    "resources": {
-      "profile": "lean"
-    },
     "port": 18789,
     "bind": "loopback",
     "auth": {
@@ -21,57 +18,6 @@
       }
     }
   },
-  "browser": {
-    "enabled": false
-  },
-  "telemetry": {
-    "enabled": false
-  },
-  "update": {
-    "checkOnStart": false
-  },
-  "memory": {
-    "citations": "off",
-    "search": {
-      "enabled": false,
-      "rememberAcrossConversations": false,
-      "provider": "none"
-    }
-  },
-  "tools": {
-    "deny": [
-      "group:openclaw",
-      "group:plugins",
-      "group:fs",
-      "group:runtime",
-      "group:web",
-      "group:memory",
-      "group:sessions",
-      "group:ui",
-      "group:messaging",
-      "group:automation",
-      "group:nodes",
-      "group:agents",
-      "group:media",
-      "bundle-mcp",
-      "bundle-lsp",
-      "tool_search",
-      "tool_describe",
-      "dispatch_action",
-      "transcripts",
-      "search",
-      "find",
-      "grep",
-      "glob",
-      "github_read",
-      "github_search",
-      "structured_output"
-    ],
-    "toolSearch": false,
-    "codeMode": false,
-    "swarm": false,
-    "updatePlan": false
-  },
   "agents": {
     "ownership": "explicit",
     "defaults": {
@@ -80,157 +26,648 @@
       },
       "authInheritance": {
         "agentId": "main"
-      },
-      "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
-      "skipBootstrap": true,
-      "skipOptionalBootstrapFiles": [
-        "SOUL.md",
-        "USER.md",
-        "HEARTBEAT.md",
-        "IDENTITY.md"
-      ],
-      "contextInjection": "never",
-      "startupContext": {
-        "enabled": false
-      },
-      "skills": [],
-      "compaction": {
-        "enabled": false
-      },
-      "model": {
-        "primary": "google/gemini-4-carbon"
-      },
-      "thinkingDefault": "medium",
-      "reasoningDefault": "off",
-      "verboseDefault": "off"
+      }
     },
     "entries": {
-      "main": {
-        "name": "OpenClaw Control UI Main",
-        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
-        "model": "google/gemini-4-carbon",
-        "thinkingDefault": "medium"
-      },
       "st-gemini-4-carbon-high": {
         "name": "SillyTavern · Gemini 4 Carbon (High)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-carbon",
         "thinkingDefault": "high",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-carbon-medium": {
         "name": "SillyTavern · Gemini 4 Carbon (Medium)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-carbon",
         "thinkingDefault": "medium",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-carbon-adaptive": {
         "name": "SillyTavern · Gemini 4 Carbon (Adaptive)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-carbon",
         "thinkingDefault": "adaptive",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-carbon-low": {
         "name": "SillyTavern · Gemini 4 Carbon (Low)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-carbon",
         "thinkingDefault": "low",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-carbon-off": {
         "name": "SillyTavern · Gemini 4 Carbon (Off)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-carbon",
         "thinkingDefault": "off",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-hydrogen-high": {
         "name": "SillyTavern · Gemini 4 Hydrogen (High)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-hydrogen",
         "thinkingDefault": "high",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-hydrogen-medium": {
         "name": "SillyTavern · Gemini 4 Hydrogen (Medium)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-hydrogen",
         "thinkingDefault": "medium",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-hydrogen-low": {
         "name": "SillyTavern · Gemini 4 Hydrogen (Low)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-hydrogen",
         "thinkingDefault": "low",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-hydrogen-off": {
         "name": "SillyTavern · Gemini 4 Hydrogen (Off)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-hydrogen",
         "thinkingDefault": "off",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-neon-high": {
         "name": "SillyTavern · Gemini 4 Neon (High)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-neon",
         "thinkingDefault": "high",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-neon-medium": {
         "name": "SillyTavern · Gemini 4 Neon (Medium)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-neon",
         "thinkingDefault": "medium",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-neon-low": {
         "name": "SillyTavern · Gemini 4 Neon (Low)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-neon",
         "thinkingDefault": "low",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-4-neon-off": {
         "name": "SillyTavern · Gemini 4 Neon (Off)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-4-neon",
         "thinkingDefault": "off",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-3-5-flash-lite-medium": {
         "name": "SillyTavern · Gemini 3.5 Flash-Lite (Medium)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-3.5-flash-lite",
         "thinkingDefault": "medium",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       },
       "st-gemini-3-5-flash-lite-off": {
         "name": "SillyTavern · Gemini 3.5 Flash-Lite (Off)",
+        "workspace": "/ABSOLUTE/PATH/TO/workspace-empty",
         "model": "google/gemini-3.5-flash-lite",
         "thinkingDefault": "off",
         "contextInjection": "never",
-        "skills": []
+        "skills": [],
+        "tools": {
+          "deny": [
+            "group:openclaw",
+            "group:plugins",
+            "group:fs",
+            "group:runtime",
+            "group:web",
+            "group:memory",
+            "group:sessions",
+            "group:ui",
+            "group:messaging",
+            "group:automation",
+            "group:nodes",
+            "group:agents",
+            "group:media",
+            "bundle-mcp",
+            "bundle-lsp",
+            "tool_search",
+            "tool_describe",
+            "dispatch_action",
+            "transcripts",
+            "search",
+            "find",
+            "grep",
+            "glob",
+            "github_read",
+            "github_search",
+            "structured_output",
+            "update_plan",
+            "progress_card"
+          ],
+          "codeMode": false,
+          "swarm": false
+        }
       }
     }
   },
   "plugins": {
-    "slots": {
-      "memory": "none"
-    },
     "load": {
       "paths": [
         "/ABSOLUTE/PATH/TO/plugins/st-ultra-pure"
       ]
     },
     "entries": {
-      "active-memory": {
-        "enabled": false
-      },
       "st-ultra-pure": {
         "enabled": true,
         "hooks": {

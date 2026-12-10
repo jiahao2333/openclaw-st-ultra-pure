@@ -40,7 +40,26 @@ export const BUILTIN_TOOL_DENYLIST = [
   'github_read',
   'github_search',
   'structured_output',
+  'update_plan',
+  'progress_card',
 ];
+
+export function extractExpectedOpenClawVersion(spec = VERIFIED_OPENCLAW_SPEC) {
+  const raw = String(spec ?? '').trim();
+  const atIdx = raw.lastIndexOf('@');
+  return atIdx > 0 ? raw.slice(atIdx + 1).trim() : '';
+}
+
+export function readInstalledOpenClawVersion(appDir) {
+  try {
+    const ocPkgPath = path.join(appDir, 'node_modules', 'openclaw', 'package.json');
+    if (!fs.existsSync(ocPkgPath)) return '';
+    const pkg = JSON.parse(stripUtf8Bom(fs.readFileSync(ocPkgPath, 'utf8')));
+    return typeof pkg?.version === 'string' ? pkg.version.trim() : '';
+  } catch {
+    return '';
+  }
+}
 
 export function stripUtf8Bom(text) {
   return String(text ?? '').replace(/^\uFEFF/, '');
@@ -318,7 +337,7 @@ export function ensureOpenClawPostinstall(appDir, nodeExecPath = process.execPat
 
 const I18N = {
   en: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — Zero-Overhead Setup Wizard (v1.0.9)',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — Zero-Overhead Setup Wizard (v1.0.10)',
     askProxy: 'Outbound HTTP proxy URL (press Enter for default, or type "none" for direct connection)',
     invalidProxy: 'Invalid proxy URL. Use http://127.0.0.1:7890, [::1]:7890, or "none" (socks5:// is not supported by OpenClaw).',
     askPort: 'Local Gateway listen port',
@@ -337,7 +356,7 @@ const I18N = {
     modelHint: '   - Click Connect and pick any openclaw/st-gemini-* model + thinking tier from the dropdown!',
   },
   ja: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — ゼロオーバーヘッド自動構築ウィザード (v1.0.9)',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — ゼロオーバーヘッド自動構築ウィザード (v1.0.10)',
     askProxy: '外部接続用 HTTP プロキシ URL（Enter で既定値、直接接続する場合は "none" と入力）',
     invalidProxy: '無効なプロキシ URL です。http://127.0.0.1:7890、[::1]:7890、または "none" を入力してください（socks5:// は非対応）。',
     askPort: 'ローカル Gateway 待受ポート番号',
@@ -356,7 +375,7 @@ const I18N = {
     modelHint: '   - Connect を押すと、モデル一覧から openclaw/st-gemini-*（思考レベル別）をそのまま選択できます！',
   },
   zh: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — 酒馆零底座透明反代一键部署向导 (v1.0.9)',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — 酒馆零底座透明反代一键部署向导 (v1.0.10)',
     askProxy: '外网 HTTP 代理地址（直接回车使用默认值；海外直连无需代理请输入 "none"）',
     invalidProxy: '代理地址格式无效：请填写 http://127.0.0.1:7890、[::1]:7890 或 "none"（OpenClaw 仅支持 HTTP/HTTPS 代理，v2rayN 请填 HTTP 端口如 10809）。',
     askPort: '本地反代网关监听端口',
@@ -951,8 +970,10 @@ async function runInteractiveWizard() {
 
     if (!args.skipInstall) {
       const ocEntry = path.join(appDir, 'node_modules', 'openclaw', 'openclaw.mjs');
+      const expectedVer = extractExpectedOpenClawVersion(VERIFIED_OPENCLAW_SPEC);
+      const installedVer = readInstalledOpenClawVersion(appDir);
       const installEnv = buildSanitizedProxyEnv(process.env, proxyUrl);
-      if (!fs.existsSync(ocEntry) || args.latest) {
+      if (!fs.existsSync(ocEntry) || args.latest || (expectedVer && installedVer !== expectedVer)) {
         const pkgSpec = args.latest ? 'openclaw@latest' : VERIFIED_OPENCLAW_SPEC;
         console.log(`\n[*] ${t.installing}`);
         const res = runBundledNpm(['install', pkgSpec, '--no-audit', '--no-fund'], {

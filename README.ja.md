@@ -4,7 +4,7 @@
 
 **SillyTavern 向け OpenClaw（Google AI Ultra プラン対応）ゼロオーバーヘッド透過プロキシプラグイン＆ワンクリック構築キット**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.9-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.9)
+[![Version](https://img.shields.io/badge/Version-v1.0.10-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.10)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -56,7 +56,7 @@ Node.js が未インストール、または非対応バージョンでも心配
 - **macOS / Linux**：**`./1_login_google_ultra.sh`** を実行
 
 自動で開くブラウザから、**Google AI Ultra** を契約している Google アカウントでログインして認可します。
-> ⚠️ **アカウントローテーション（複数アカウント切り替え）に関するリスク警告**：OpenClaw は仕様上複数の Google アカウントを追加・ローテーションする機能を備えていますが、**複数アカウントのローテーション運用は推奨しません**。同一端末・同一 IP から複数アカウントを頻繁に切り替えると、Google 側の不正検知（風控／リスク制御）や利用制限を誘発する恐れがあるため、**個人の単一アカウントに固定して利用すること**を強く推奨します。（※ また、OAuth トークンは PC 固有の DPoP ハードウェア鍵に紐づくため、`./state` フォルダを別 PC へコピーせず、各 PC でログインしてください。）
+> ⚠️ **アカウントローテーション（複数アカウント切り替え）に関するリスク警告**：OpenClaw は仕様上複数の Google アカウントを追加・ローテーションする機能を備えていますが、**複数アカウントのローテーション運用は推奨しません**。同一端末・同一 IP から複数アカウントを頻繁に切り替えると、Google 側の不正検知（風控／リスク制御）や利用制限を誘発する恐れがあるため、**個人の単一アカウントに固定して利用すること**を強く推奨します。また、既定の `127.0.0.1`（`loopback`）ローカルバインドのまま個人利用に留め、外部ネットワークへの公開や複数人での単一アカウント枠の共有は絶対に行わないでください。（※ また、OAuth トークンは PC 固有の DPoP ハードウェア鍵に紐づくため、`./state` フォルダを別 PC へコピーせず、各 PC でログインしてください。）
 
 ### ステップ 3：Gateway を起動して SillyTavern から接続
 
@@ -67,6 +67,7 @@ Node.js が未インストール、または非対応バージョンでも心配
    - **Custom Endpoint (Base URL)**：`http://127.0.0.1:18789/v1`
    - **Custom API Key**：ウィザード完了時または Gateway 起動ウィンドウに表示される `st-oc-...` キーを入力（※旧バージョンから更新した場合は既存キーがそのまま維持されます）
 3. **Connect** をクリックすると、モデル選択プルダウンから以下の思考レベル別モデルをワンクリックで切り替えられます！
+   （※ `3_Open_Control_UI` について：方法 A のポータブル版は SillyTavern の完全 0 ベース化のため全内蔵ツールを無効化しており、Control UI は Gateway／モデル状態の確認専用です。サイドバーの設定アシスタントが内部ツールを呼び出さないのは仕様通りの正常動作です。完全な内蔵ツールや `SOUL.md` を持つ日常用アシスタントと併用したい場合は、以下の方法 B をご利用ください。）
 
 ---
 
@@ -98,8 +99,8 @@ Google AI Ultra には **4つの独立した日次クォータプール**（毎�
 
 すでにグローバルの `openclaw` を運用している場合：
 
-1. 本リポジトリの `./plugins/st-ultra-pure` フォルダを任意の固定パスへコピーします。
-2. [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) の設定を既存の `openclaw.json` にマージします（`plugins.load.paths` を実際の絶対パスに変更してください）。
+1. 本リポジトリの `./plugins/st-ultra-pure` フォルダを任意の固定パスへコピーし、空フォルダ `workspace-empty` を作成します。
+2. [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) の設定を既存の `openclaw.json` にマージします（`/ABSOLUTE/PATH/TO/...` を実際の絶対パスに変更してください）。このテンプレートでは `tools.deny`・`contextInjection: "never"`・空の `workspace` がすべて **各 `st-*` エージェント単位にスコープ隔離**（`interceptAllOpenAiRequests: false`）されているため、既存の `main` アシスタントの内蔵ツールや `SOUL.md`・メモリ機能を一切損ないません！
 3. `openclaw config validate` で検証後、Gateway を再起動すれば適用完了です。
 
 ---

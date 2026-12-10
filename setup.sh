@@ -60,6 +60,11 @@ elif command -v node >/dev/null 2>&1 && is_node_compatible "$(command -v node)";
 fi
 
 if [[ -z "$SELECTED_NODE" ]]; then
+  if [[ -n "${TERMUX_VERSION:-}" || "$(uname -o 2>/dev/null || true)" == "Android" ]]; then
+    echo "[Bootstrap] Android Termux detected (Bionic libc); official nodejs.org Linux builds use glibc and cannot run here." >&2
+    echo "[Bootstrap] Please install Termux's native Node.js (>=24.16.0 <25 || >=26.1.0) first:  pkg update && pkg install -y nodejs" >&2
+    exit 1
+  fi
   OS_RAW="$(uname -s)"
   ARCH_RAW="$(uname -m)"
   case "$OS_RAW" in

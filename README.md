@@ -4,7 +4,7 @@
 
 **Zero-Overhead SillyTavern (OpenAI-Compatible) Passthrough Plugin & One-Click Portable Gateway Kit for OpenClaw (`Google AI Ultra Plan`)**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.9-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.9)
+[![Version](https://img.shields.io/badge/Version-v1.0.10-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.10)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -56,7 +56,7 @@ The wizard supports **English / 日本語 / 简体中文**, verifies the officia
 - **macOS / Linux**: Run **`./1_login_google_ultra.sh`**
 
 Sign in with your Google account subscribed to **Google AI Ultra** in the browser window that opens.
-> ⚠️ **Account Rotation & Risk-Control Warning**: Although OpenClaw technically supports adding multiple Google accounts for profile rotation, **multi-account rotation is NOT recommended**—switching or rotating multiple accounts on the same machine/IP may trigger upstream Google risk-control checks or rate/account restrictions. Stick to a single personal account for safe daily use. *(Also note: OAuth tokens are DPoP hardware-bound to your machine; do not copy `./state` across different PCs—sign in directly on each machine.)*
+> ⚠️ **Account Rotation & Risk-Control Warning**: Although OpenClaw technically supports adding multiple Google accounts for profile rotation, **multi-account rotation is NOT recommended**—switching or rotating multiple accounts on the same machine/IP may trigger upstream Google risk-control checks or rate/account restrictions. Stick to a single personal account for safe daily use, and keep the default `127.0.0.1` (`loopback`) local binding strictly for personal self-use—never expose the gateway to the public internet or share a single account's quota across multiple users. *(Also note: OAuth tokens are DPoP hardware-bound to your machine; do not copy `./state` across different PCs—sign in directly on each machine.)*
 
 ### 3. Start the Gateway & Connect SillyTavern
 
@@ -67,6 +67,7 @@ Sign in with your Google account subscribed to **Google AI Ultra** in the browse
    - **Custom Endpoint (Base URL)**: `http://127.0.0.1:18789/v1`
    - **Custom API Key**: Copy the `st-oc-...` key printed by the setup wizard or gateway startup banner *(local installations upgraded from earlier versions keep their existing key)*
 3. Click **Connect** and select any pre-configured model + thinking tier directly from SillyTavern's **Available Models** dropdown!
+   *(Note on `3_Open_Control_UI`: Method A's standalone portable kit strips all built-in OpenClaw tools for true 0-byte SillyTavern overhead, so the Control UI dashboard is intended solely for checking gateway/quota/model status—its sidebar setup assistant not invoking internal tools is expected by design. If you want a full-featured daily assistant alongside SillyTavern, use Method B below.)*
 
 ---
 
@@ -98,8 +99,8 @@ Google AI Ultra provides **4 separate daily quota pools** (resetting daily at mi
 
 If you already run a global `openclaw` installation:
 
-1. Copy `./plugins/st-ultra-pure` to any permanent directory on your machine.
-2. Merge [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) into your `openclaw.json` (updating `plugins.load.paths` to point to your `st-ultra-pure` folder).
+1. Copy `./plugins/st-ultra-pure` to any permanent directory on your machine, and create an empty folder for `workspace-empty`.
+2. Merge [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) into your `openclaw.json` (updating `/ABSOLUTE/PATH/TO/...` placeholders to your actual paths). All `tools.deny` rules, `contextInjection: "never"`, and empty `workspace` bindings in the snippet are **scoped per `st-*` agent** (with `interceptAllOpenAiRequests: false`), so your existing `main` personal assistant keeps 100% of its built-in tools, memory, and `SOUL.md` persona untouched!
 3. Verify with `openclaw config validate` and restart your Gateway.
 
 ---

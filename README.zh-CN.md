@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.9-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.9)
+[![Version](https://img.shields.io/badge/Version-v1.0.10-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.10)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -56,7 +56,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
 - **macOS / Linux 用户**：运行 **`./1_login_google_ultra.sh`**
 
 在自动弹出的浏览器窗口中登录您订阅了 **Google AI Ultra** 的 Google 账号并点击授权即可。
-> ⚠️ **账号轮换与风控安全提醒**：虽然 OpenClaw 底层在技术上支持登录多个 Google 账号进行轮换，但**强烈不建议进行多账号轮换**——在同一设备或同一网络环境下频繁切换/轮换多个账号，可能会触发 Google 上游的风控审查或异常限流机制，建议**仅固定绑定单个自用账号**安心使用！*(另注：Google OAuth 令牌绑定本机硬件 DPoP 密钥，请勿将 `./state` 目录直接拷给其他电脑，每台电脑各自登录即可。)*
+> ⚠️ **账号轮换与风控安全提醒**：虽然 OpenClaw 底层在技术上支持登录多个 Google 账号进行轮换，但**强烈不建议进行多账号轮换**——在同一设备或同一网络环境下频繁切换/轮换多个账号，可能会触发 Google 上游的风控审查或异常限流机制，建议**仅固定绑定单个自用账号**安心使用！请保持默认的 `127.0.0.1`（`loopback`）本地绑定仅供个人自用，切勿暴露至公网或多人合租共享单号配额。*(另注：Google OAuth 令牌绑定本机硬件 DPoP 密钥，请勿将 `./state` 目录直接拷给其他电脑，每台电脑各自登录即可。)*
 
 ### 第 3 步：启动反代网关并在酒馆连接
 
@@ -67,6 +67,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
    - **自定义端点 (Base URL)**：`http://127.0.0.1:18789/v1`
    - **自定义 API 密钥 (API Key)**：填入部署完成或网关启动窗口打印的 `st-oc-...` 随机密钥（从旧版升级的用户会自动保留您原先配置的密钥）
 3. 点击 **Connect（连接）**，直接在 **模型（Available Models）下拉菜单** 点选下方任意预置档位即可秒切模型与思考强度！
+   *（关于 `3_Open_Control_UI` 面板说明：方式 A 绿色便携版专为酒馆 0 底座裁剪了全部内置工具，Control UI 仅用于查看网关/模型/额度状态，侧边栏设置助手不调用内部工具属正常设计；若需在同一网关保留带完整内置工具与 `SOUL.md` 的日常助手，请使用下方已做独立作用域隔离的方式 B。）*
 
 ---
 
@@ -98,8 +99,8 @@ Google AI Ultra 计划内包含 **4 个独立每日额度池**（每日太平洋
 
 如果您电脑上已经安装了全局 `openclaw`：
 
-1. 将本仓库中的 `./plugins/st-ultra-pure` 文件夹复制到任意固定目录。
-2. 参考 [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 将插件配置与 `st-*` 模型条目合并进您的 `openclaw.json`（将 `plugins.load.paths` 改为您实际存放 `st-ultra-pure` 的绝对路径）。
+1. 将本仓库中的 `./plugins/st-ultra-pure` 文件夹复制到任意固定目录，并新建一个空文件夹作为 `workspace-empty`。
+2. 参考 [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 将插件配置与 `st-*` 模型条目合并进您的 `openclaw.json`（将 `/ABSOLUTE/PATH/TO/...` 替换为您本机的实际绝对路径）。该片段已将 `tools.deny`、`contextInjection: "never"` 与空目录 `workspace` **严格隔离在各个 `st-*` 条目内部**（且默认 `interceptAllOpenAiRequests: false`），合并后绝不会关闭您原有 `main` 日常助手的内置工具、记忆系统或 `SOUL.md` 引导！
 3. 执行 `openclaw config validate` 校验无误后重启 Gateway 即可生效。
 
 ---
