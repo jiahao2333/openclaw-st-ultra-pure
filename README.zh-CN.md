@@ -13,7 +13,7 @@
 
 ## 为什么需要这个项目？
 
-OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`openclaw models auth login --provider google`），无需额外 API 费用即可白嫖订阅计划内的 **4 个独立每日额度池**（`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-3.5-flash-lite`，均支持 `1M` 上下文与 `65K` 最大输出），并且 Gateway 自带了 `/v1/chat/completions` OpenAI 兼容反代接口。
+OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`openclaw models auth login --provider google`），无需额外 API 费用即可使用订阅计划专属的 **月度共享 Token 额度池**（按月刷新、命中上下文缓存享额度折扣，且与您在 Antigravity、Google AI Studio 及 Gemini App 中的额度完全独立、互不挤占；涵盖 `gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-3.5-flash-lite` 四大模型系列，均支持 `1M` 上下文与 `65K` 最大输出），并且 Gateway 自带了 `/v1/chat/completions` OpenAI 兼容反代接口。
 
 但如果您直接拿默认安装的 OpenClaw 接 **SillyTavern（酒馆）** 玩角色扮演（RP），会踩中 **4 个极隐蔽的底层大坑**：
 
@@ -73,25 +73,25 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
 
 ## 酒馆下拉菜单预置模型与思考档位速查表
 
-Google AI Ultra 计划内包含 **4 个独立每日额度池**（每日太平洋时间午夜重置，彼此额度互不挤占）：
+Google AI Ultra 计划在 OpenClaw 中提供**专用的月度共享 Token 额度池**（按月周期刷新，下方所有计划模型共享同一月度池，命中缓存享额度折扣，且与 Antigravity / AI Studio 额度完全独立互不占用；若当月额度耗尽，等待月度刷新或搭配 Gemini API Key 即可）：
 
-| 独立额度池 | 酒馆下拉框模型 ID | 底层真实模型 | 思考强度 | 推荐用途 |
+| 模型系列 | 酒馆下拉框模型 ID | 底层真实模型 | 思考强度 | 推荐用途 |
 | :--- | :--- | :--- | :--- | :--- |
-| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-high` | `google/gemini-4-carbon` | `high` | 深度长文剧情推演 / 复杂逻辑 RP |
-| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-medium` | `google/gemini-4-carbon` | `medium` | **主力甜点档**：文笔跑分与响应速度最佳平衡 |
-| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-adaptive` | `google/gemini-4-carbon` | `adaptive` | 动态自适应思考预算 |
-| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-low` | `google/gemini-4-carbon` | `low` | 轻快日常闲聊 |
-| **池 1 · Carbon** | `openclaw/st-gemini-4-carbon-off` | `google/gemini-4-carbon` | `off` | 关闭思考 / 配合预设自卡 CoT |
-| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-high` | `google/gemini-4-hydrogen` | `high` | 第二独立旗舰池（深度思考） |
-| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-medium` | `google/gemini-4-hydrogen` | `medium` | 第二独立旗舰池（均衡档） |
-| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-low` | `google/gemini-4-hydrogen` | `low` | 第二独立旗舰池（轻快档） |
-| **池 2 · Hydrogen** | `openclaw/st-gemini-4-hydrogen-off` | `google/gemini-4-hydrogen` | `off` | 第二独立旗舰池（关闭思考） |
-| **池 3 · Neon** | `openclaw/st-gemini-4-neon-high` | `google/gemini-4-neon` | `high` | 第三独立旗舰池（高表现力） |
-| **池 3 · Neon** | `openclaw/st-gemini-4-neon-medium` | `google/gemini-4-neon` | `medium` | 第三独立旗舰池（均衡档） |
-| **池 3 · Neon** | `openclaw/st-gemini-4-neon-low` | `google/gemini-4-neon` | `low` | 第三独立旗舰池（轻快档） |
-| **池 3 · Neon** | `openclaw/st-gemini-4-neon-off` | `google/gemini-4-neon` | `off` | 第三独立旗舰池（关闭思考） |
-| **池 4 · Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-medium` | `google/gemini-3.5-flash-lite` | `medium` | 记忆总结 / 自动填表插件 / 小手机省流池 |
-| **池 4 · Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-off` | `google/gemini-3.5-flash-lite` | `off` | 毫秒级瞬回辅助任务 |
+| **Carbon** | `openclaw/st-gemini-4-carbon-high` | `google/gemini-4-carbon` | `high` | 深度长文剧情推演 / 复杂逻辑 RP |
+| **Carbon** | `openclaw/st-gemini-4-carbon-medium` | `google/gemini-4-carbon` | `medium` | **主力甜点档**：文笔表现与响应速度最佳平衡 |
+| **Carbon** | `openclaw/st-gemini-4-carbon-adaptive` | `google/gemini-4-carbon` | `adaptive` | 动态自适应思考预算 |
+| **Carbon** | `openclaw/st-gemini-4-carbon-low` | `google/gemini-4-carbon` | `low` | 轻快日常闲聊 |
+| **Carbon** | `openclaw/st-gemini-4-carbon-off` | `google/gemini-4-carbon` | `off` | 关闭思考 / 配合预设自卡 CoT |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-high` | `google/gemini-4-hydrogen` | `high` | 高速日常旗舰（深度思考） |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-medium` | `google/gemini-4-hydrogen` | `medium` | 高速日常旗舰（均衡档） |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-low` | `google/gemini-4-hydrogen` | `low` | 高速日常旗舰（轻快档） |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-off` | `google/gemini-4-hydrogen` | `off` | 高速日常旗舰（关闭思考） |
+| **Neon** | `openclaw/st-gemini-4-neon-high` | `google/gemini-4-neon` | `high` | 均衡推理与工具调用高表现力（深度档） |
+| **Neon** | `openclaw/st-gemini-4-neon-medium` | `google/gemini-4-neon` | `medium` | 均衡推理与工具调用（均衡档） |
+| **Neon** | `openclaw/st-gemini-4-neon-low` | `google/gemini-4-neon` | `low` | 均衡推理与工具调用（轻快档） |
+| **Neon** | `openclaw/st-gemini-4-neon-off` | `google/gemini-4-neon` | `off` | 均衡推理与工具调用（关闭思考） |
+| **Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-medium` | `google/gemini-3.5-flash-lite` | `medium` | 省额记忆总结 / 自动填表插件 / 小手机辅助 |
+| **Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-off` | `google/gemini-3.5-flash-lite` | `off` | 毫秒级省额瞬回辅助任务 |
 
 ---
 

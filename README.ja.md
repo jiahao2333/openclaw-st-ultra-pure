@@ -13,7 +13,7 @@
 
 ## 開発の背景と解決する課題
 
-OpenClaw は **Google AI Ultra** サブスクリプションアカウントでの直接 OAuth ログイン（`openclaw models auth login --provider google`）に公式対応しており、追加の API 従量課金なしで **4つの独立した日次クォータプール**（`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-4-neon`、`gemini-3.5-flash-lite`／いずれも `1M` コンテキスト・最大 `65K` 出力）を利用でき、さらに OpenAI 互換の `/v1/chat/completions` エンドポイントも標準搭載しています。
+OpenClaw は **Google AI Ultra** サブスクリプションアカウントでの直接 OAuth ログイン（`openclaw models auth login --provider google`）に公式対応しており、追加の API 従量課金なしで専用の**月次共有トークンクォータプール**（月単位で更新・キャッシュヒット割引あり、Antigravity や Google AI Studio／Gemini アプリの利用枠とは完全に独立して消費されない専用枠。`gemini-4-carbon`・`gemini-4-hydrogen`・`gemini-4-neon`・`gemini-3.5-flash-lite` の全モデルが `1M` コンテキスト・最大 `65K` 出力に対応）を利用でき、さらに OpenAI 互換の `/v1/chat/completions` エンドポイントも標準搭載しています。
 
 しかし、初期状態の OpenClaw Gateway にそのまま **SillyTavern** を接続してロールプレイ（RP）を行うと、**4つの深刻な内部ボトルネック**が発生します：
 
@@ -73,25 +73,25 @@ Node.js が未インストール、または非対応バージョンでも心配
 
 ## プリセット済みモデル＆思考レベル一覧
 
-Google AI Ultra には **4つの独立した日次クォータプール**（毎日太平洋時間の深夜0時にリセット）があります：
+Google AI Ultra プランでは、OpenClaw 専用の**月次共有トークンクォータプール**が提供されます（以下の全プラン対象モデルで同一の月次枠を共有し、キャッシュヒット割引が適用されます。Antigravity／AI Studio の枠とは完全に独立しており、月次枠を使い切った場合は次回の月次更新を待つか Gemini API キーを併用できます）：
 
-| クォータプール | SillyTavern モデル名 | 実モデル ID | 思考レベル | おすすめ用途 |
+| モデル系列 | SillyTavern モデル名 | 実モデル ID | 思考レベル | おすすめ用途 |
 | :--- | :--- | :--- | :--- | :--- |
-| **プール 1: Carbon** | `openclaw/st-gemini-4-carbon-high` | `google/gemini-4-carbon` | `high` | 重厚なストーリー展開・長文 RP |
-| **プール 1: Carbon** | `openclaw/st-gemini-4-carbon-medium` | `google/gemini-4-carbon` | `medium` | **一番おすすめ**：表現力と速度の最適バランス |
-| **プール 1: Carbon** | `openclaw/st-gemini-4-carbon-adaptive` | `google/gemini-4-carbon` | `adaptive` | 動的アダプティブ思考 |
-| **プール 1: Carbon** | `openclaw/st-gemini-4-carbon-low` | `google/gemini-4-carbon` | `low` | 軽快な日常会話 |
-| **プール 1: Carbon** | `openclaw/st-gemini-4-carbon-off` | `google/gemini-4-carbon` | `off` | 思考オフ／プリセット側 CoT 制御用 |
-| **プール 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-high` | `google/gemini-4-hydrogen` | `high` | 第2フラッグシップ枠（High） |
-| **プール 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-medium` | `google/gemini-4-hydrogen` | `medium` | 第2フラッグシップ枠（Medium） |
-| **プール 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-low` | `google/gemini-4-hydrogen` | `low` | 第2フラッグシップ枠（Low） |
-| **プール 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-off` | `google/gemini-4-hydrogen` | `off` | 第2フラッグシップ枠（Off） |
-| **プール 3: Neon** | `openclaw/st-gemini-4-neon-high` | `google/gemini-4-neon` | `high` | 第3独立プール（High） |
-| **プール 3: Neon** | `openclaw/st-gemini-4-neon-medium` | `google/gemini-4-neon` | `medium` | 第3独立プール（Medium） |
-| **プール 3: Neon** | `openclaw/st-gemini-4-neon-low` | `google/gemini-4-neon` | `low` | 第3独立プール（Low） |
-| **プール 3: Neon** | `openclaw/st-gemini-4-neon-off` | `google/gemini-4-neon` | `off` | 第3独立プール（Off） |
-| **プール 4: Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-medium` | `google/gemini-3.5-flash-lite` | `medium` | 要約・ステータス表更新・軽量枠 |
-| **プール 4: Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-off` | `google/gemini-3.5-flash-lite` | `off` | 高速補助タスク |
+| **Carbon** | `openclaw/st-gemini-4-carbon-high` | `google/gemini-4-carbon` | `high` | 重厚なストーリー展開・長文 RP |
+| **Carbon** | `openclaw/st-gemini-4-carbon-medium` | `google/gemini-4-carbon` | `medium` | **一番おすすめ**：表現力と速度の最適バランス |
+| **Carbon** | `openclaw/st-gemini-4-carbon-adaptive` | `google/gemini-4-carbon` | `adaptive` | 動的アダプティブ思考 |
+| **Carbon** | `openclaw/st-gemini-4-carbon-low` | `google/gemini-4-carbon` | `low` | 軽快な日常会話 |
+| **Carbon** | `openclaw/st-gemini-4-carbon-off` | `google/gemini-4-carbon` | `off` | 思考オフ／プリセット側 CoT 制御用 |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-high` | `google/gemini-4-hydrogen` | `high` | 高速デイリー主力モデル（High） |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-medium` | `google/gemini-4-hydrogen` | `medium` | 高速デイリー主力モデル（Medium） |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-low` | `google/gemini-4-hydrogen` | `low` | 高速デイリー主力モデル（Low） |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-off` | `google/gemini-4-hydrogen` | `off` | 高速デイリー主力モデル（Off） |
+| **Neon** | `openclaw/st-gemini-4-neon-high` | `google/gemini-4-neon` | `high` | バランス推論＆ツール呼び出し（High） |
+| **Neon** | `openclaw/st-gemini-4-neon-medium` | `google/gemini-4-neon` | `medium` | バランス推論＆ツール呼び出し（Medium） |
+| **Neon** | `openclaw/st-gemini-4-neon-low` | `google/gemini-4-neon` | `low` | バランス推論＆ツール呼び出し（Low） |
+| **Neon** | `openclaw/st-gemini-4-neon-off` | `google/gemini-4-neon` | `off` | バランス推論＆ツール呼び出し（Off） |
+| **Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-medium` | `google/gemini-3.5-flash-lite` | `medium` | クォータ節約用の要約・ステータス表更新 |
+| **Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-off` | `google/gemini-3.5-flash-lite` | `off` | クォータ節約用の高速補助タスク |
 
 ---
 

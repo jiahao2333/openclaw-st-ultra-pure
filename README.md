@@ -13,7 +13,7 @@
 
 ## Why This Exists
 
-OpenClaw officially supports signing in directly with a **Google AI Ultra** subscription account via OAuth (`openclaw models auth login --provider google`) to access four independent daily quota pools (`gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, and `gemini-3.5-flash-lite`, each with `1M` context and `65K` max output) at zero extra API cost, plus built-in `/v1/chat/completions` OpenAI-compatible proxying.
+OpenClaw officially supports signing in directly with a **Google AI Ultra** subscription account via OAuth (`openclaw models auth login --provider google`) to run Gemini 4 & 3.5 plan models (`gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, and `gemini-3.5-flash-lite`, each with `1M` context and `65K` max output) at zero extra API cost within a **dedicated monthly token quota pool** (shared across plan models with cache-hit discounts, and completely separate from your limits in Antigravity, Google AI Studio, or the Gemini app), plus built-in `/v1/chat/completions` OpenAI-compatible proxying.
 
 However, connecting **SillyTavern** directly to a stock OpenClaw Gateway suffers from **four severe hidden bottlenecks**:
 
@@ -73,25 +73,25 @@ Sign in with your Google account subscribed to **Google AI Ultra** in the browse
 
 ## Pre-Configured Model & Thinking Dropdown Tiers
 
-Google AI Ultra provides **4 separate daily quota pools** (resetting daily at midnight PT):
+Google AI Ultra provides a **dedicated monthly token quota pool** in OpenClaw (shared across all plan models below with cache-hit discounts, resetting on a monthly cycle, and completely separate from your Antigravity / AI Studio quotas; once the monthly pool is exhausted, wait for the monthly refresh or attach a Gemini API key):
 
-| Quota Pool | SillyTavern Dropdown ID | Underlying Model | Thinking Level | Recommended Use |
+| Model Family | SillyTavern Dropdown ID | Underlying Model | Thinking Level | Recommended Use |
 | :--- | :--- | :--- | :--- | :--- |
-| **Pool 1: Carbon** | `openclaw/st-gemini-4-carbon-high` | `google/gemini-4-carbon` | `high` | Deep plot & complex long-form RP |
-| **Pool 1: Carbon** | `openclaw/st-gemini-4-carbon-medium` | `google/gemini-4-carbon` | `medium` | **Sweet Spot**: Best balance of prose & speed |
-| **Pool 1: Carbon** | `openclaw/st-gemini-4-carbon-adaptive` | `google/gemini-4-carbon` | `adaptive` | Dynamic adaptive thinking budget |
-| **Pool 1: Carbon** | `openclaw/st-gemini-4-carbon-low` | `google/gemini-4-carbon` | `low` | Fast casual chat |
-| **Pool 1: Carbon** | `openclaw/st-gemini-4-carbon-off` | `google/gemini-4-carbon` | `off` | Thinking off / preset-managed CoT |
-| **Pool 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-high` | `google/gemini-4-hydrogen` | `high` | Secondary flagship pool (High) |
-| **Pool 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-medium` | `google/gemini-4-hydrogen` | `medium` | Secondary flagship pool (Medium) |
-| **Pool 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-low` | `google/gemini-4-hydrogen` | `low` | Secondary flagship pool (Low) |
-| **Pool 2: Hydrogen** | `openclaw/st-gemini-4-hydrogen-off` | `google/gemini-4-hydrogen` | `off` | Secondary flagship pool (Off) |
-| **Pool 3: Neon** | `openclaw/st-gemini-4-neon-high` | `google/gemini-4-neon` | `high` | Third independent pool (High) |
-| **Pool 3: Neon** | `openclaw/st-gemini-4-neon-medium` | `google/gemini-4-neon` | `medium` | Third independent pool (Medium) |
-| **Pool 3: Neon** | `openclaw/st-gemini-4-neon-low` | `google/gemini-4-neon` | `low` | Third independent pool (Low) |
-| **Pool 3: Neon** | `openclaw/st-gemini-4-neon-off` | `google/gemini-4-neon` | `off` | Third independent pool (Off) |
-| **Pool 4: Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-medium` | `google/gemini-3.5-flash-lite` | `medium` | Summaries, worldbook tables & memory |
-| **Pool 4: Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-off` | `google/gemini-3.5-flash-lite` | `off` | Instant auxiliary tasks |
+| **Carbon** | `openclaw/st-gemini-4-carbon-high` | `google/gemini-4-carbon` | `high` | Deep plot & complex long-form RP |
+| **Carbon** | `openclaw/st-gemini-4-carbon-medium` | `google/gemini-4-carbon` | `medium` | **Sweet Spot**: Best balance of prose & speed |
+| **Carbon** | `openclaw/st-gemini-4-carbon-adaptive` | `google/gemini-4-carbon` | `adaptive` | Dynamic adaptive thinking budget |
+| **Carbon** | `openclaw/st-gemini-4-carbon-low` | `google/gemini-4-carbon` | `low` | Fast casual chat |
+| **Carbon** | `openclaw/st-gemini-4-carbon-off` | `google/gemini-4-carbon` | `off` | Thinking off / preset-managed CoT |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-high` | `google/gemini-4-hydrogen` | `high` | Fast everyday flagship (High) |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-medium` | `google/gemini-4-hydrogen` | `medium` | Fast everyday flagship (Medium) |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-low` | `google/gemini-4-hydrogen` | `low` | Fast everyday flagship (Low) |
+| **Hydrogen** | `openclaw/st-gemini-4-hydrogen-off` | `google/gemini-4-hydrogen` | `off` | Fast everyday flagship (Off) |
+| **Neon** | `openclaw/st-gemini-4-neon-high` | `google/gemini-4-neon` | `high` | Balanced reasoning & tool-calling RP (High) |
+| **Neon** | `openclaw/st-gemini-4-neon-medium` | `google/gemini-4-neon` | `medium` | Balanced reasoning & tool-calling RP (Medium) |
+| **Neon** | `openclaw/st-gemini-4-neon-low` | `google/gemini-4-neon` | `low` | Balanced reasoning & tool-calling RP (Low) |
+| **Neon** | `openclaw/st-gemini-4-neon-off` | `google/gemini-4-neon` | `off` | Balanced reasoning & tool-calling RP (Off) |
+| **Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-medium` | `google/gemini-3.5-flash-lite` | `medium` | Low-quota summaries, worldbook tables & memory |
+| **Flash-Lite** | `openclaw/st-gemini-3-5-flash-lite-off` | `google/gemini-3.5-flash-lite` | `off` | Instant lightweight auxiliary tasks |
 
 ---
 
