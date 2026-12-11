@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
@@ -187,18 +188,30 @@ function childEnv(cfg) {
 }
 
 /** Run OpenClaw as a child, forwarding termination signals so `docker stop` shuts down cleanly. */
-function runOpenClaw(args, cfg) {
+function runOpenClaw(args, cfg, { onLine } = {}) {
   return new Promise(resolve => {
     const child = spawn(process.execPath, [OC_ENTRY, ...args], {
       cwd: BASE_DIR,
       env: childEnv(cfg),
-      stdio: 'inherit',
+      stdio: [onLine ? 'pipe' : 'inherit', 'inherit', 'inherit'],
     });
+    let rl;
+    if (onLine) {
+      // Intercept typed/pasted lines; anything not consumed by onLine is forwarded to OpenClaw unchanged.
+      rl = readline.createInterface({ input: process.stdin, terminal: false });
+      rl.on('line', async line => {
+        if (!(await onLine(line))) child.stdin.write(line + '\n');
+      });
+      rl.on('close', () => child.stdin.end());
+      child.stdin.on('error', () => {});
+    }
     const forward = sig => () => child.kill(sig);
     const handlers = ['SIGTERM', 'SIGINT', 'SIGHUP'].map(sig => [sig, forward(sig)]);
     for (const [sig, h] of handlers) process.on(sig, h);
     child.on('exit', (code, signal) => {
       for (const [sig, h] of handlers) process.off(sig, h);
+      rl?.close();
+      process.stdin.pause();
       resolve(code ?? (signal ? 128 + (signal === 'SIGTERM' ? 15 : 2) : 1));
     });
     child.on('error', err => {
@@ -267,6 +280,27 @@ function startOAuthRelay() {
   return server;
 }
 
+/**
+ * Pasted redirect handling: OpenClaw's gateway-routed sign-in doesn't read the terminal, so `st` watches
+ * stdin for the `http://127.0.0.1:8787/oauth2callback?...code=...&state=...` address (or just its query)
+ * and delivers it to the gateway's loopback callback itself — same effect as the browser reaching it.
+ */
+async function deliverPastedCallback(line) {
+  let s = line.trim().replace(/^['"<]+|['">]+$/g, '');
+  if (!/(?:^|[?&])code=/.test(s) || !/(?:^|[?&])state=/.test(s)) return false;
+  const q = s.includes('?') ? s.slice(s.indexOf('?') + 1) : s;
+  const url = `http://127.0.0.1:${OAUTH_PORT}/oauth2callback?${q.replace(/#.*$/, '')}`;
+  log('已收到授权地址，正在提交给网关…');
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    if (res.ok) log('已提交，正在完成登录（稍等几秒）…');
+    else warn(`回调返回 HTTP ${res.status}：授权地址可能已过期或已使用过，请重新运行 st login。`);
+  } catch (err) {
+    warn(`提交失败（${err.cause?.code || err.message}）：登录可能已超时，请重新运行 st login。`);
+  }
+  return true;
+}
+
 async function cmdLogin(extra) {
   const cfg = await ensureConfig({ regenerate: false });
   const line = '='.repeat(76);
@@ -282,7 +316,8 @@ ${line}\n`);
   const relay = startOAuthRelay();
   const code = await runOpenClaw(
     ['models', 'auth', 'login', '--provider', 'google', '--method', 'oauth', '--agent', 'main', ...extra],
-    cfg
+    cfg,
+    { onLine: deliverPastedCallback }
   );
   relay.close();
   console.log('');
