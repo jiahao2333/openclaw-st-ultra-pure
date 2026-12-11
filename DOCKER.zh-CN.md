@@ -200,4 +200,6 @@ ST_IMAGE=ghcr.io/jiahao2333/openclaw-st-ultra-pure:latest
 
 然后执行 `docker compose pull && docker compose up -d`。
 
+> 镜像标签规则：默认分支（main）→ `:latest`；其他分支 → 分支名（例如 `docker` 分支 → `:docker`）；`v*` 标签 → 对应版本号；每次提交另有 `:sha-xxxxxxx`。
+>
 > 注意：首次发布后，需要在 GitHub 的 **Packages → Package settings** 里把该镜像设为 Public，否则别人拉取不到。
