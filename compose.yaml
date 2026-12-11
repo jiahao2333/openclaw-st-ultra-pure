@@ -1,0 +1,67 @@
+# openclaw-st-ultra-pure — Docker Compose
+#
+#   cp .env.example .env              # optional, every setting has a sensible default
+#   docker compose up -d              # start the gateway
+#   docker exec -it openclaw-st st login   # one-time Google AI Ultra sign-in
+#   docker exec openclaw-st st info        # SillyTavern Base URL + API Key
+#
+#   docker compose --profile sillytavern up -d   # also run SillyTavern (http://127.0.0.1:8000)
+#
+# Full guide: DOCKER.zh-CN.md
+name: openclaw-st
+
+services:
+  openclaw-st:
+    image: ${ST_IMAGE:-openclaw-st-ultra-pure:local}
+    build:
+      context: .
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+        OPENCLAW_SPEC: ${OPENCLAW_SPEC:-}
+    container_name: openclaw-st
+    init: true
+    restart: unless-stopped
+    ports:
+      # Gateway (OpenAI-compatible /v1). Loopback-only by default: single-user, never expose publicly.
+      - "${ST_BIND:-127.0.0.1}:${ST_PORT:-18789}:18789"
+      # Google sign-in callback. Must stay 127.0.0.1:8787 on the host for the automatic flow.
+      - "127.0.0.1:${ST_OAUTH_PORT:-8787}:8788"
+    environment:
+      ST_PROXY: ${ST_PROXY:-auto}
+      ST_API_KEY: ${ST_API_KEY:-}
+      ST_PORT: ${ST_PORT:-18789}
+      ST_FIRST_TURN_PLACEHOLDER: ${ST_FIRST_TURN_PLACEHOLDER:-}
+      ST_CUSTOM_SYSTEM_PROMPT: ${ST_CUSTOM_SYSTEM_PROMPT:-}
+      ST_UNFOLD_HISTORY: ${ST_UNFOLD_HISTORY:-}
+      ST_INTERCEPT_ALL: ${ST_INTERCEPT_ALL:-}
+      ST_DEBUG_PAYLOAD: ${ST_DEBUG_PAYLOAD:-}
+      ST_MANAGE_CONFIG: ${ST_MANAGE_CONFIG:-}
+    extra_hosts:
+      # Lets the container reach a proxy (Clash / v2rayN ...) running on the host on Linux too
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # openclaw.json + SQLite auth store (incl. the device-bound Google key). Back up, never share.
+      - st-state:/state
+
+  # Optional: `docker compose --profile sillytavern up -d`
+  # In SillyTavern use Base URL  http://openclaw-st:18789/v1  (see `docker exec openclaw-st st info`)
+  sillytavern:
+    profiles: ["sillytavern"]
+    image: ${SILLYTAVERN_IMAGE:-ghcr.io/sillytavern/sillytavern:latest}
+    container_name: sillytavern
+    restart: unless-stopped
+    depends_on:
+      - openclaw-st
+    ports:
+      - "${ST_BIND:-127.0.0.1}:${SILLYTAVERN_PORT:-8000}:8000"
+    environment:
+      NODE_ENV: production
+      FORCE_COLOR: "1"
+    volumes:
+      - ./sillytavern/config:/home/node/app/config
+      - ./sillytavern/data:/home/node/app/data
+      - ./sillytavern/plugins:/home/node/app/plugins
+      - ./sillytavern/extensions:/home/node/app/public/scripts/extensions/third-party
+
+volumes:
+  st-state:

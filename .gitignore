@@ -16,3 +16,5 @@ workspace-empty/
 *.log
 .DS_Store
 dist-release/
+.env
+sillytavern/

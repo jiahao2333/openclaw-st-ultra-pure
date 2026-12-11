@@ -95,6 +95,18 @@ Google AI Ultra provides a **dedicated monthly token quota pool** in OpenClaw (s
 
 ---
 
+## Method C: Docker
+
+```bash
+docker compose up -d                       # start the gateway
+docker exec -it openclaw-st st login       # one-time Google AI Ultra sign-in
+docker exec openclaw-st st info            # SillyTavern Base URL + API key
+```
+
+Built-in sign-in callback relay, automatic host proxy detection, and an optional bundled SillyTavern (`docker compose --profile sillytavern up -d`). See the **[Docker guide (简体中文)](./DOCKER.zh-CN.md)**.
+
+---
+
 ## Method B: Manual Plugin Install (For Existing OpenClaw Users)
 
 If you already run a global `openclaw` installation:

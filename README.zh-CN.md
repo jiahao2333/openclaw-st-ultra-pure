@@ -95,6 +95,20 @@ Google AI Ultra 计划在 OpenClaw 中提供**专用的月度共享 Token 额度
 
 ---
 
+## 方式 C：Docker 一键部署
+
+更喜欢容器？三条命令搞定，自带登录回调中继、代理自动探测，还可一键连同 SillyTavern 一起部署：
+
+```bash
+docker compose up -d                       # 启动网关
+docker exec -it openclaw-st st login       # 登录 Google AI Ultra（一次）
+docker exec openclaw-st st info            # 查看酒馆 Base URL 与 API Key
+```
+
+详见 **[Docker 部署指南](./DOCKER.zh-CN.md)**。
+
+---
+
 ## 方式 B：已有全局 OpenClaw 用户手动安装插件
 
 如果您电脑上已经安装了全局 `openclaw`：
