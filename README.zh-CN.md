@@ -4,7 +4,7 @@
 
 **专为酒馆（SillyTavern）打造的 OpenClaw（Google AI Ultra 订阅计划）零底座透明直通插件与跨平台一键便携部署套件**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.10-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.10)
+[![Version](https://img.shields.io/badge/Version-v1.0.11-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.11)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -22,7 +22,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
 3. **`contents[0]` 隐藏的 `⟦openclaw:ctx⟧` 时间戳块**：OpenClaw 默认会在每轮用户消息前偷偷塞入一条包含当前真实系统日期与时间的 `Conversation info: ⟦openclaw:ctx⟧` JSON `user` 消息——不仅浪费 tokens，更会导致古风、奇幻、架空世界观角色卡瞬间发生“现代日期穿帮”。
 4. **多轮上下文被压扁成单条纯文本**：`/v1/chat/completions` 默认会把酒馆精心编排的多轮 `[user, assistant, ...]` 压扁拼成单条 `[Chat messages since your last reply - for context]` 字符串，丢失 Gemini 原生多轮角色边界。
 
-**`openclaw-st-ultra-pure`** 通过官方合规的双钩子本地插件彻底攻克以上全部痛点（100% 通过 `openclaw config validate` 与 `openclaw doctor` 体检），并附带了**支持中 / 英 / 日三语的一键绿色便携部署向导**，免去一切手动踩坑重复造轮子！
+**`openclaw-st-ultra-pure`** 通过官方合规的两阶段净化架构（配置层内置工具剥离 + `before_model_request` 终末载荷净化）彻底攻克以上全部痛点（100% 通过 `openclaw config validate` 与 `openclaw doctor` 体检），并附带了**支持中 / 英 / 日三语的一键绿色便携部署向导**，免去一切手动踩坑重复造轮子！
 
 ---
 
@@ -48,7 +48,7 @@ OpenClaw 官方现已支持直接登录 **Google AI Ultra** 订阅账号（`open
   chmod +x setup.sh && ./setup.sh
   ```
 
-向导会自动对下载的绿色 Node 运行时执行官方 `SHASUMS256.txt` SHA-256 完整性验签，自动探测本机代理端口（如 Clash `7890`、v2rayN `10808` 等；海外直连直接输 `none`），将精确锁定的已验证版本 `openclaw@2026.12.1` 绿色安装至 `./app`（如需主动追新可传 `--latest`），并生成带唯一高熵随机密钥（`st-oc-...`）的 `./state/openclaw.json`（POSIX 下自动收紧为 `0600` 权限，请勿将 `./state` 目录放入公开仓库或云同步盘）与 4 个一键启动脚本。
+向导会自动对下载的绿色 Node 运行时执行官方 `SHASUMS256.txt` SHA-256 完整性验签，自动探测本机 HTTP 代理端口（如 Clash `7890`、v2rayN HTTP 端口 `10809` 等；海外直连直接输 `none`），将精确锁定的已验证版本 `openclaw@2026.12.1` 绿色安装至 `./app`（如需主动追新可传 `--latest`），并生成带唯一高熵随机密钥（`st-oc-...`）的 `./state/openclaw.json`（POSIX 下自动收紧为 `0600` 权限，请勿将 `./state` 目录放入公开仓库或云同步盘）与 4 个一键启动脚本。
 
 ### 第 2 步：登录绑定 Google AI Ultra 账号
 
@@ -100,7 +100,7 @@ Google AI Ultra 计划在 OpenClaw 中提供**专用的月度共享 Token 额度
 如果您电脑上已经安装了全局 `openclaw`：
 
 1. 将本仓库中的 `./plugins/st-ultra-pure` 文件夹复制到任意固定目录，并新建一个空文件夹作为 `workspace-empty`。
-2. 参考 [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 将插件配置与 `st-*` 模型条目合并进您的 `openclaw.json`（将 `/ABSOLUTE/PATH/TO/...` 替换为您本机的实际绝对路径）。该片段已将 `tools.deny`、`contextInjection: "never"` 与空目录 `workspace` **严格隔离在各个 `st-*` 条目内部**（且默认 `interceptAllOpenAiRequests: false`），合并后绝不会关闭您原有 `main` 日常助手的内置工具、记忆系统或 `SOUL.md` 引导！
+2. 参考 [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) 将插件配置与 `st-*` 模型条目合并进您的 `openclaw.json`（将 `/ABSOLUTE/PATH/TO/...` 替换为您本机的实际绝对路径）。该片段已将 `tools.deny`（含点名拦截 `tool_search` / `tool_describe` / `dispatch_action`）、`contextInjection: "never"` 与空目录 `workspace` **严格隔离在各个 `st-*` 条目内部**（且默认 `interceptAllOpenAiRequests: false`），合并后绝不会关闭您原有 `main` 日常助手的内置工具、记忆系统或 `SOUL.md` 引导！*（补充说明：在 OpenClaw 配置 Schema 中，`toolSearch` 仅支持写在顶层全局 `tools` 下；若您的主力 `main` 助手同样不依赖工具动态检索，也可在顶层一并添加 `"tools": { "toolSearch": false }` 作为双保险。）*
 3. 执行 `openclaw config validate` 校验无误后重启 Gateway 即可生效。
 
 ---

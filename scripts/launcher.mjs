@@ -28,6 +28,7 @@ const MESSAGES = {
     statusBanner: 'Current Authenticated Accounts & Models:',
     gwBanner: 'SillyTavern Zero-Base Passthrough Gateway (Client Tools / Anti-Truncation Supported)',
     gwHint: 'Keep this window open while using SillyTavern; close it anytime to exit cleanly.',
+    keyRedactNote: '(keep secret — redact before sharing screenshots)',
     uiBanner: 'Opening OpenClaw Control UI in your default browser...',
     cliBanner: 'OpenClaw Portable CLI Shell Ready.',
   },
@@ -41,6 +42,7 @@ const MESSAGES = {
     statusBanner: '現在の認証済みアカウントとモデル状態：',
     gwBanner: 'SillyTavern ゼロベース透過プロキシ（クライアント側ツール呼び出し／切断対策対応）',
     gwHint: 'SillyTavern 利用中はこのウィンドウを開いたままにし、終了時は閉じてください。',
+    keyRedactNote: '（※秘密情報：スクショ共有時は必ず伏せてください）',
     uiBanner: 'ブラウザで OpenClaw 管理パネル (Control UI) を開いています...',
     cliBanner: 'OpenClaw ポータブル CLI ターミナルが準備完了しました。',
   },
@@ -54,6 +56,7 @@ const MESSAGES = {
     statusBanner: '当前已绑定的账号与模型状态检查：',
     gwBanner: 'SillyTavern 酒馆零底座透明直通网关（原生支持酒馆工具调用抗截断）',
     gwHint: '保持本窗口开启即可在酒馆对话；不玩时直接点击右上角关闭即可彻底退出！',
+    keyRedactNote: '（请勿外泄，截屏求助请注意打码）',
     uiBanner: '正在为您打开 OpenClaw 本地可视化管理面板 (Control UI)...',
     cliBanner: 'OpenClaw 专属便携命令行环境已就绪。',
   },
@@ -262,7 +265,7 @@ function runCliMain() {
     console.log('============================================================================');
     console.log(`  ${t.gwBanner}`);
     console.log(`  * Base URL : http://127.0.0.1:${loaded.port}/v1`);
-    console.log(`  * API Key  : ${loaded.token}`);
+    console.log(`  * API Key  : ${loaded.token}  ${t.keyRedactNote}`);
     console.log(`  * Proxy    : ${formatProxyForDisplay(loaded.proxyUrl)}`);
     console.log(`  * ${t.gwHint}`);
     console.log('============================================================================\n');

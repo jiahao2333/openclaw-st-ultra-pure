@@ -31,7 +31,7 @@ for arg in ${1+"$@"}; do
     continue
   fi
   case "$arg" in
-    --) break ;;
+    --) continue ;;
     --proxy=*) CLI_PROXY="${arg#--proxy=}" ;;
     --proxy) EXPECT_PROXY_VAL=1 ;;
   esac

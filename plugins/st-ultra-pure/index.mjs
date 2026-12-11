@@ -1654,8 +1654,34 @@ export function purifyAnthropicPayload(origPayload, cfg = {}) {
       const folded = readContentUnionText(m.content).trim();
       if (folded) otherSysTexts.push(folded);
     } else {
-      finalMessages.push(m);
+      const prev = finalMessages[finalMessages.length - 1];
+      if (
+        prev &&
+        isRecord(m) &&
+        prev.role === m.role &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof prev.content === 'string' &&
+        typeof m.content === 'string' &&
+        !hasOpenAiAssistantSidecars(prev) &&
+        !hasOpenAiAssistantSidecars(m)
+      ) {
+        finalMessages[finalMessages.length - 1] = copyOwnSymbols(m, {
+          ...prev,
+          content: `${prev.content}\n\n${m.content}`,
+        });
+      } else {
+        finalMessages.push(m);
+      }
     }
+  }
+
+  // Anthropic `/v1/messages` strictly requires `messages[0].role === 'user'` (returns HTTP 400 otherwise).
+  // Prepend `firstTurnPlaceholder` when a SillyTavern card begins with an `assistant` greeting.
+  if (finalMessages.length === 0 || finalMessages[0]?.role !== 'user') {
+    finalMessages.unshift({
+      role: 'user',
+      content: normalizeFirstTurnPlaceholder(cfg.firstTurnPlaceholder),
+    });
   }
 
   let combinedTavernSys = otherSysTexts.join('\n\n').trim();
@@ -1666,10 +1692,7 @@ export function purifyAnthropicPayload(origPayload, cfg = {}) {
 
   const nextPayload = copyOwnSymbols(origPayload, {
     ...origPayload,
-    messages:
-      finalMessages.length > 0
-        ? finalMessages
-        : [{ role: 'user', content: normalizeFirstTurnPlaceholder(cfg.firstTurnPlaceholder) }],
+    messages: finalMessages,
   });
 
   if (oauthPrefixBlocks.length > 0) {
@@ -1827,8 +1850,12 @@ const pluginEntry = {
 
         const nextPayload = copyOwnSymbols(origPayload, { ...origPayload });
 
-        if (isRecord(origPayload.config) && 'systemInstruction' in origPayload.config) {
-          const nextConfig = { ...origPayload.config };
+        const useNestedConfigSys =
+          isRecord(origPayload.config) &&
+          ('systemInstruction' in origPayload.config || !('systemInstruction' in origPayload));
+
+        if (useNestedConfigSys) {
+          const nextConfig = copyOwnSymbols(origPayload.config, { ...origPayload.config });
           if (pureSys) {
             const origCfgSys = origPayload.config.systemInstruction;
             nextConfig.systemInstruction =
@@ -1837,10 +1864,12 @@ const pluginEntry = {
             delete nextConfig.systemInstruction;
           }
           nextPayload.config = nextConfig;
+          delete nextPayload.systemInstruction;
         } else if (pureSys) {
-          nextPayload.systemInstruction = {
-            parts: [{ text: pureSys }],
-          };
+          nextPayload.systemInstruction =
+            typeof origPayload.systemInstruction === 'string'
+              ? pureSys
+              : { parts: [{ text: pureSys }] };
         } else {
           delete nextPayload.systemInstruction;
         }

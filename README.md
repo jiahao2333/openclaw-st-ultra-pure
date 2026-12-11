@@ -4,7 +4,7 @@
 
 **Zero-Overhead SillyTavern (OpenAI-Compatible) Passthrough Plugin & One-Click Portable Gateway Kit for OpenClaw (`Google AI Ultra Plan`)**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.10-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.10)
+[![Version](https://img.shields.io/badge/Version-v1.0.11-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.11)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -48,7 +48,7 @@ No pre-installed Node.js or global CLI required! If your system does not have a 
   chmod +x setup.sh && ./setup.sh
   ```
 
-The wizard supports **English / 日本語 / 简体中文**, verifies the official Node.js `SHASUMS256.txt` SHA-256 checksum when downloading a portable runtime, auto-detects local HTTP proxies (such as `7890`, `10808`, or `"none"` for direct connection), installs the exact verified `openclaw@2026.12.1` release locally into `./app` (pass `--latest` if you explicitly want bleeding-edge), and generates `./state/openclaw.json` (`0600` permissions on POSIX; never upload `./state` to cloud sync or public repos) with a unique cryptographically random local API token (`st-oc-...`) plus four launcher scripts.
+The wizard supports **English / 日本語 / 简体中文**, verifies the official Node.js `SHASUMS256.txt` SHA-256 checksum when downloading a portable runtime, auto-detects local HTTP proxies (such as Clash `7890`, v2rayN HTTP `10809`, or `"none"` for direct connection), installs the exact verified `openclaw@2026.12.1` release locally into `./app` (pass `--latest` if you explicitly want bleeding-edge), and generates `./state/openclaw.json` (`0600` permissions on POSIX; never upload `./state` to cloud sync or public repos) with a unique cryptographically random local API token (`st-oc-...`) plus four launcher scripts.
 
 ### 2. Sign In with Google AI Ultra
 
@@ -100,7 +100,7 @@ Google AI Ultra provides a **dedicated monthly token quota pool** in OpenClaw (s
 If you already run a global `openclaw` installation:
 
 1. Copy `./plugins/st-ultra-pure` to any permanent directory on your machine, and create an empty folder for `workspace-empty`.
-2. Merge [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) into your `openclaw.json` (updating `/ABSOLUTE/PATH/TO/...` placeholders to your actual paths). All `tools.deny` rules, `contextInjection: "never"`, and empty `workspace` bindings in the snippet are **scoped per `st-*` agent** (with `interceptAllOpenAiRequests: false`), so your existing `main` personal assistant keeps 100% of its built-in tools, memory, and `SOUL.md` persona untouched!
+2. Merge [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) into your `openclaw.json` (updating `/ABSOLUTE/PATH/TO/...` placeholders to your actual paths). All `tools.deny` rules (including explicit `tool_search` / `tool_describe` / `dispatch_action` blocks), `contextInjection: "never"`, and empty `workspace` bindings in the snippet are **scoped per `st-*` agent** (with `interceptAllOpenAiRequests: false`), so your existing `main` personal assistant keeps 100% of its built-in tools, memory, and `SOUL.md` persona untouched! *(Tip: `toolSearch` is only supported under top-level `tools` in OpenClaw's schema; if your `main` assistant does not rely on dynamic tool search either, you may optionally also add `"tools": { "toolSearch": false }` at the top level as a double safeguard.)*
 3. Verify with `openclaw config validate` and restart your Gateway.
 
 ---

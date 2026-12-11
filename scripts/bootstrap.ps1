@@ -29,7 +29,7 @@ function Resolve-BootstrapProxy([object[]]$CliArgs) {
   $cliProxy = $null
   for ($i = 0; $i -lt $CliArgs.Count; $i++) {
     $a = [string]$CliArgs[$i]
-    if ($a -eq '--') { break }
+    if ($a -eq '--') { continue }
     if ($a.StartsWith('--proxy=')) {
       $cliProxy = $a.Substring(8).Trim()
     } elseif ($a -eq '--proxy' -and ($i + 1) -lt $CliArgs.Count) {
@@ -61,7 +61,8 @@ if (-not $SelectedNode) {
 
 if (-not $SelectedNode) {
   $arch = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
-  if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { $arch = 'arm64' }
+  $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+  if ($rawArch -eq 'ARM64') { $arch = 'arm64' }
   $zipName = "node-$TargetNodeVersion-win-$arch.zip"
   $url = "https://nodejs.org/dist/$TargetNodeVersion/$zipName"
   $shaUrl = "https://nodejs.org/dist/$TargetNodeVersion/SHASUMS256.txt"

@@ -50,6 +50,38 @@ export function extractExpectedOpenClawVersion(spec = VERIFIED_OPENCLAW_SPEC) {
   return atIdx > 0 ? raw.slice(atIdx + 1).trim() : '';
 }
 
+export function compareOpenClawVersions(verA, verB) {
+  const parseVer = raw => {
+    const s = String(raw ?? '').trim().replace(/^v/i, '');
+    if (!s) return null;
+    const [corePart, ...preParts] = s.split('-');
+    const coreStrs = corePart.split('.');
+    if (coreStrs.some(seg => !/^\d+$/.test(seg))) return null;
+    return {
+      core: coreStrs.map(Number),
+      pre: preParts.join('-'),
+    };
+  };
+  const a = parseVer(verA);
+  const b = parseVer(verB);
+  if (!a || !b) return Number.NaN;
+  const len = Math.max(a.core.length, b.core.length);
+  for (let i = 0; i < len; i++) {
+    const av = a.core[i] ?? 0;
+    const bv = b.core[i] ?? 0;
+    if (av !== bv) return av > bv ? 1 : -1;
+  }
+  if (!a.pre && !b.pre) return 0;
+  if (!a.pre && b.pre) return 1;
+  if (a.pre && !b.pre) return -1;
+  return a.pre.localeCompare(b.pre);
+}
+
+export function shouldRollbackHigherVersion(answer) {
+  const s = String(answer ?? '').trim().toLowerCase();
+  return s === 'y' || s === 'yes';
+}
+
 export function readInstalledOpenClawVersion(appDir) {
   try {
     const ocPkgPath = path.join(appDir, 'node_modules', 'openclaw', 'package.json');
@@ -337,11 +369,16 @@ export function ensureOpenClawPostinstall(appDir, nodeExecPath = process.execPat
 
 const I18N = {
   en: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — Zero-Overhead Setup Wizard (v1.0.10)',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — Zero-Overhead Setup Wizard (v1.0.11)',
     askProxy: 'Outbound HTTP proxy URL (press Enter for default, or type "none" for direct connection)',
-    invalidProxy: 'Invalid proxy URL. Use http://127.0.0.1:7890, [::1]:7890, or "none" (socks5:// is not supported by OpenClaw).',
+    invalidProxy:
+      'Invalid proxy URL. Use http://127.0.0.1:7890, http://127.0.0.1:10809, [::1]:7890, or "none" (socks5:// is not supported by OpenClaw).',
     askPort: 'Local Gateway listen port',
+    invalidPort: 'Invalid listen port. Please enter an integer between 1 and 65535.',
     askToken: 'Local API Bearer Key for SillyTavern',
+    askRollback: (cur, base) =>
+      `Newer openclaw (${cur}) is currently installed. Roll back to verified baseline (${base})? [y/N]: `,
+    keepNewerVer: cur => `Keeping currently installed openclaw (${cur}).`,
     installing: 'Installing verified openclaw (2026.12.1) into ./app (self-contained)...',
     installedOk: 'OpenClaw package installed successfully.',
     writingCfg: 'Generating zero-overhead ./state/openclaw.json and pure-ASCII launcher scripts...',
@@ -353,14 +390,20 @@ const I18N = {
     step3: '3. In SillyTavern -> API Connections -> Chat Completion -> Custom (OpenAI-compatible):',
     apiUrlLabel: '   - Custom Endpoint (Base URL)',
     apiKeyLabel: '   - Custom API Key            ',
+    keyRedactNote: '(keep secret — redact before sharing screenshots)',
     modelHint: '   - Click Connect and pick any openclaw/st-gemini-* model + thinking tier from the dropdown!',
   },
   ja: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — ゼロオーバーヘッド自動構築ウィザード (v1.0.10)',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — ゼロオーバーヘッド自動構築ウィザード (v1.0.11)',
     askProxy: '外部接続用 HTTP プロキシ URL（Enter で既定値、直接接続する場合は "none" と入力）',
-    invalidProxy: '無効なプロキシ URL です。http://127.0.0.1:7890、[::1]:7890、または "none" を入力してください（socks5:// は非対応）。',
+    invalidProxy:
+      '無効なプロキシ URL です。http://127.0.0.1:7890、http://127.0.0.1:10809、[::1]:7890、または "none" を入力してください（socks5:// は非対応）。',
     askPort: 'ローカル Gateway 待受ポート番号',
+    invalidPort: '無効なポート番号です。1〜65535 の整数を入力してください。',
     askToken: 'SillyTavern 接続用ローカル API キー',
+    askRollback: (cur, base) =>
+      `検証済みベースライン (${base}) より新しい openclaw (${cur}) が検出されました。ベースライン (${base}) にロールバックしますか？ [y/N]: `,
+    keepNewerVer: cur => `現在の openclaw (${cur}) をそのまま維持します。`,
     installing: './app フォルダに検証済みの openclaw (2026.12.1) をローカルインストールしています...',
     installedOk: 'OpenClaw パッケージのインストールが完了しました。',
     writingCfg: 'ゼロベース設定 ./state/openclaw.json と起動スクリプトを生成しています...',
@@ -372,14 +415,20 @@ const I18N = {
     step3: '3. SillyTavern の「API接続」->「Chat Completion」->「Custom (OpenAI-compatible)」に以下を入力：',
     apiUrlLabel: '   - Custom Endpoint (Base URL)',
     apiKeyLabel: '   - Custom API Key            ',
+    keyRedactNote: '（※秘密情報：スクショ共有時は必ず伏せてください）',
     modelHint: '   - Connect を押すと、モデル一覧から openclaw/st-gemini-*（思考レベル別）をそのまま選択できます！',
   },
   zh: {
-    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — 酒馆零底座透明反代一键部署向导 (v1.0.10)',
+    banner: 'OpenClaw x SillyTavern (Google AI Ultra) — 酒馆零底座透明反代一键部署向导 (v1.0.11)',
     askProxy: '外网 HTTP 代理地址（直接回车使用默认值；海外直连无需代理请输入 "none"）',
-    invalidProxy: '代理地址格式无效：请填写 http://127.0.0.1:7890、[::1]:7890 或 "none"（OpenClaw 仅支持 HTTP/HTTPS 代理，v2rayN 请填 HTTP 端口如 10809）。',
+    invalidProxy:
+      '代理地址格式无效：请填写 http://127.0.0.1:7890、http://127.0.0.1:10809、[::1]:7890 或 "none"（OpenClaw 仅支持 HTTP/HTTPS 代理，v2rayN 请填 HTTP 端口如 10809）。',
     askPort: '本地反代网关监听端口',
+    invalidPort: '监听端口无效：请输入 1 到 65535 之间的整数端口号。',
     askToken: '本地酒馆连接密钥 (API Key)',
+    askRollback: (cur, base) =>
+      `检测到当前已安装更新版本的 openclaw (${cur})，是否回退至经兼容性验证的稳定基线 (${base})？[y/N]: `,
+    keepNewerVer: cur => `已保留当前安装的 openclaw (${cur})。`,
     installing: '正在将经兼容性验证的 openclaw (2026.12.1) 绿色安装至 ./app 目录（不污染全局环境）...',
     installedOk: 'OpenClaw 核心包安装完成！',
     writingCfg: '正在动态生成零硬编码 ./state/openclaw.json 与纯 ASCII 防乱码启动脚本...',
@@ -391,6 +440,7 @@ const I18N = {
     step3: '3. 打开酒馆顶部的「API 连接」->「Chat Completion」->「Custom (OpenAI-compatible)」填入：',
     apiUrlLabel: '   - 自定义端点 (Base URL)',
     apiKeyLabel: '   - 自定义 API Key      ',
+    keyRedactNote: '（请勿外泄，截屏求助请注意打码）',
     modelHint: '   - 点击 Connect 连接后，直接在模型下拉菜单点选任意 openclaw/st-gemini-* 模型与思考档位即可！',
   },
 };
@@ -496,6 +546,25 @@ function probeLocalPort(port, timeoutMs = 250) {
   });
 }
 
+function isPlainObject(val) {
+  return val !== null && typeof val === 'object' && !Array.isArray(val);
+}
+
+// Prioritize `10809` (v2rayN HTTP) over `10808` (pure SOCKS5 on older v2rayN; mixed on newer builds)
+// and omit `1080` (pure SOCKS5, incompatible with OpenClaw's HTTP/HTTPS `ProxyConfigSchema`).
+export const DEFAULT_PROXY_PROBE_PORTS = [7890, 10809, 10808, 7897, 2080];
+
+export const PORTABLE_KIT_ASSET_RELPATHS = [
+  'plugins/st-ultra-pure/index.mjs',
+  'plugins/st-ultra-pure/package.json',
+  'plugins/st-ultra-pure/openclaw.plugin.json',
+  'scripts/setup.mjs',
+  'scripts/launcher.mjs',
+  'scripts/bootstrap.ps1',
+  'setup.cmd',
+  'setup.sh',
+];
+
 async function detectDefaultProxy() {
   const rawEnvCandidate =
     process.env.HTTPS_PROXY ||
@@ -511,16 +580,92 @@ async function detectDefaultProxy() {
       // Silently ignore unsupported `socks5://` or malformed ambient env vars and fall back to HTTP port probing
     }
   }
-  const commonPorts = [7890, 10808, 10809, 7897, 1080, 2080];
-  const results = await Promise.all(commonPorts.map(p => probeLocalPort(p)));
+  const results = await Promise.all(DEFAULT_PROXY_PROBE_PORTS.map(p => probeLocalPort(p)));
   const hitIdx = results.findIndex(Boolean);
   if (hitIdx !== -1) {
-    return `http://127.0.0.1:${commonPorts[hitIdx]}`;
+    return `http://127.0.0.1:${DEFAULT_PROXY_PROBE_PORTS[hitIdx]}`;
   }
   return 'none';
 }
 
-export function buildOpenClawConfig({ baseDir, port = 18789, token, proxyUrl = '' }) {
+export async function resolveInitialProxyChoice(existingCfg, detectFn = detectDefaultProxy) {
+  if (isPlainObject(existingCfg)) {
+    try {
+      if (existingCfg?.proxy?.enabled !== false && typeof existingCfg?.proxy?.proxyUrl === 'string') {
+        const saved = normalizeProxyInput(existingCfg.proxy.proxyUrl);
+        if (saved) return saved;
+      }
+    } catch {
+      return detectFn();
+    }
+    // Existing valid `openclaw.json` without an enabled `proxy` block means the user previously
+    // chose `"none"` (direct connection)—preserve `"none"` instead of re-probing local ports!
+    return 'none';
+  }
+  return detectFn();
+}
+
+export function sanitizePluginUserConfig(existingPluginConfig) {
+  const src = isPlainObject(existingPluginConfig) ? existingPluginConfig : {};
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : true,
+    interceptAllOpenAiRequests:
+      typeof src.interceptAllOpenAiRequests === 'boolean' ? src.interceptAllOpenAiRequests : true,
+    unfoldMultiTurnHistory:
+      typeof src.unfoldMultiTurnHistory === 'boolean' ? src.unfoldMultiTurnHistory : true,
+    firstTurnPlaceholder:
+      typeof src.firstTurnPlaceholder === 'string' && src.firstTurnPlaceholder.trim()
+        ? src.firstTurnPlaceholder
+        : '[Start]',
+    customSystemPrompt: typeof src.customSystemPrompt === 'string' ? src.customSystemPrompt : '',
+    debugDumpLastPayload: typeof src.debugDumpLastPayload === 'boolean' ? src.debugDumpLastPayload : false,
+  };
+}
+
+export function syncPortableAssetsToTargetDir(baseDir, repoRoot = REPO_ROOT) {
+  const resolvedTarget = path.resolve(baseDir);
+  const resolvedRepo = path.resolve(repoRoot);
+  fs.mkdirSync(resolvedTarget, { recursive: true });
+
+  let sameDir = false;
+  try {
+    const realTarget = fs.realpathSync(resolvedTarget);
+    const realRepo = fs.realpathSync(resolvedRepo);
+    sameDir = IS_WIN ? realTarget.toLowerCase() === realRepo.toLowerCase() : realTarget === realRepo;
+  } catch {
+    sameDir = IS_WIN ? resolvedTarget.toLowerCase() === resolvedRepo.toLowerCase() : resolvedTarget === resolvedRepo;
+  }
+
+  if (sameDir) {
+    return { synced: false, copiedFiles: [] };
+  }
+
+  const copiedFiles = [];
+  for (const rel of PORTABLE_KIT_ASSET_RELPATHS) {
+    const src = path.join(resolvedRepo, ...rel.split('/'));
+    if (!fs.existsSync(src)) continue;
+    const dst = path.join(resolvedTarget, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    if (!IS_WIN && rel.endsWith('.sh')) {
+      try {
+        fs.chmodSync(dst, 0o755);
+      } catch {
+        /* ignore */
+      }
+    }
+    copiedFiles.push(rel);
+  }
+  return { synced: true, copiedFiles };
+}
+
+export function buildOpenClawConfig({
+  baseDir,
+  port = 18789,
+  token,
+  proxyUrl = '',
+  existingPluginConfig = null,
+}) {
   const normBase = path.resolve(baseDir).replace(/\\/g, '/');
   const workspacePath = `${normBase}/workspace-empty`;
   const pluginPath = `${normBase}/plugins/st-ultra-pure`;
@@ -745,14 +890,7 @@ export function buildOpenClawConfig({ baseDir, port = 18789, token, proxyUrl = '
             allowPromptModification: true,
             allowModelRequest: true,
           },
-          config: {
-            enabled: true,
-            interceptAllOpenAiRequests: true,
-            unfoldMultiTurnHistory: true,
-            firstTurnPlaceholder: '[Start]',
-            customSystemPrompt: '',
-            debugDumpLastPayload: false,
-          },
+          config: sanitizePluginUserConfig(existingPluginConfig),
         },
       },
     },
@@ -891,18 +1029,9 @@ async function runInteractiveWizard() {
     const t = I18N[lang] || I18N.en;
     console.log(`\n=== ${t.banner} ===\n`);
 
-    let savedProxy = '';
-    try {
-      if (existingCfg?.proxy?.enabled && typeof existingCfg?.proxy?.proxyUrl === 'string') {
-        savedProxy = normalizeProxyInput(existingCfg.proxy.proxyUrl);
-      }
-    } catch {
-      /* ignore */
-    }
-
     let proxyUrl = args.proxy;
     if (proxyUrl === undefined) {
-      const detectedProxy = savedProxy || (await detectDefaultProxy());
+      const detectedProxy = await resolveInitialProxyChoice(existingCfg, detectDefaultProxy);
       if (rl) {
         for (;;) {
           const ans = (await rl.question(`${t.askProxy} [${formatProxyForDisplay(detectedProxy) === 'Direct' ? 'none' : formatProxyForDisplay(detectedProxy)}]: `)).trim();
@@ -923,8 +1052,19 @@ async function runInteractiveWizard() {
     let port = args.port;
     if (!port) {
       if (rl) {
-        const ans = (await rl.question(`${t.askPort} [${savedPort}]: `)).trim();
-        port = parseListenPort(ans, savedPort);
+        for (;;) {
+          const ans = (await rl.question(`${t.askPort} [${savedPort}]: `)).trim();
+          if (!ans) {
+            port = savedPort;
+            break;
+          }
+          try {
+            port = parseListenPort(ans, undefined);
+            break;
+          } catch {
+            console.error(`[!] ${t.invalidPort}`);
+          }
+        }
       } else {
         port = savedPort;
       }
@@ -973,7 +1113,22 @@ async function runInteractiveWizard() {
       const expectedVer = extractExpectedOpenClawVersion(VERIFIED_OPENCLAW_SPEC);
       const installedVer = readInstalledOpenClawVersion(appDir);
       const installEnv = buildSanitizedProxyEnv(process.env, proxyUrl);
-      if (!fs.existsSync(ocEntry) || args.latest || (expectedVer && installedVer !== expectedVer)) {
+
+      let shouldInstall = !fs.existsSync(ocEntry) || args.latest;
+      if (!shouldInstall && expectedVer && installedVer !== expectedVer) {
+        const cmp = compareOpenClawVersions(installedVer, expectedVer);
+        if (cmp > 0 && rl) {
+          const rbAns = await rl.question(`\n[?] ${t.askRollback(installedVer, expectedVer)}`);
+          shouldInstall = shouldRollbackHigherVersion(rbAns);
+          if (!shouldInstall) {
+            console.log(`[*] ${t.keepNewerVer(installedVer)}`);
+          }
+        } else {
+          shouldInstall = true;
+        }
+      }
+
+      if (shouldInstall) {
         const pkgSpec = args.latest ? 'openclaw@latest' : VERIFIED_OPENCLAW_SPEC;
         console.log(`\n[*] ${t.installing}`);
         const res = runBundledNpm(['install', pkgSpec, '--no-audit', '--no-fund'], {
@@ -994,7 +1149,14 @@ async function runInteractiveWizard() {
     }
 
     console.log(`[*] ${t.writingCfg}`);
-    const cfg = buildOpenClawConfig({ baseDir, port, token, proxyUrl });
+    syncPortableAssetsToTargetDir(baseDir, REPO_ROOT);
+    const cfg = buildOpenClawConfig({
+      baseDir,
+      port,
+      token,
+      proxyUrl,
+      existingPluginConfig: existingCfg?.plugins?.entries?.['st-ultra-pure']?.config,
+    });
     const outCfgPath = path.join(stateDir, 'openclaw.json');
     fs.writeFileSync(outCfgPath, JSON.stringify(cfg, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
     if (!IS_WIN) {
@@ -1013,7 +1175,7 @@ async function runInteractiveWizard() {
     console.log(`  ${IS_WIN ? t.step2Win : t.step2Posix}`);
     console.log(`  ${t.step3}`);
     console.log(`  ${t.apiUrlLabel} : http://127.0.0.1:${port}/v1`);
-    console.log(`  ${t.apiKeyLabel} : ${token}`);
+    console.log(`  ${t.apiKeyLabel} : ${token}  ${t.keyRedactNote}`);
     console.log(`  ${t.modelHint}`);
     console.log('============================================================================\n');
   } finally {

@@ -23,10 +23,13 @@ import pluginEntry, {
 } from '../plugins/st-ultra-pure/index.mjs';
 import {
   BUILTIN_TOOL_DENYLIST,
+  DEFAULT_PROXY_PROBE_PORTS,
+  PORTABLE_KIT_ASSET_RELPATHS,
   VERIFIED_OPENCLAW_SPEC,
   assertSupportedNodeRuntime,
   buildOpenClawConfig,
   buildSanitizedProxyEnv,
+  compareOpenClawVersions,
   extractExpectedOpenClawVersion,
   formatProxyForDisplay,
   generateRandomApiToken,
@@ -37,7 +40,11 @@ import {
   parseListenPort,
   readInstalledOpenClawVersion,
   resolveBundledNpmInvocation,
+  resolveInitialProxyChoice,
+  sanitizePluginUserConfig,
+  shouldRollbackHigherVersion,
   stripUtf8Bom,
+  syncPortableAssetsToTargetDir,
   writeLauncherScripts,
 } from '../scripts/setup.mjs';
 import {
@@ -1444,7 +1451,7 @@ test('K-1..K-6: IPv6/auth proxy validation & password masking, ProxyConfigSchema
   const pluginManifest = JSON.parse(
     stripUtf8Bom(fs.readFileSync(path.join(REPO_ROOT, 'plugins', 'st-ultra-pure', 'openclaw.plugin.json'), 'utf8'))
   );
-  assert.equal(rootPkg.version, '1.0.10');
+  assert.equal(rootPkg.version, '1.0.11');
   assert.equal(pluginPkg.version, rootPkg.version);
   assert.equal(pluginManifest.version, rootPkg.version);
 
@@ -1507,7 +1514,11 @@ test('Windows special-character directory (`(x86) [中文テスト] & A`) bootst
       ['/d', '/s', '/c', '""setup.cmd" -y -- --skip-install --lang zh --port 18999 --proxy none"'],
       {
         cwd: weirdDir,
-        env: { ...process.env, OPENCLAW_NO_PAUSE: '1' },
+        env: {
+          ...process.env,
+          PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH || ''}`,
+          OPENCLAW_NO_PAUSE: '1',
+        },
         encoding: 'utf8',
         windowsVerbatimArguments: true,
       }
@@ -1654,4 +1665,194 @@ test('v1.0.10 hardening: VERIFIED_OPENCLAW_SPEC exact version lock helpers, Inte
   const setupSh = fs.readFileSync(path.join(REPO_ROOT, 'setup.sh'), 'utf8');
   assert.ok(setupSh.includes('TERMUX_VERSION:-'), 'setup.sh must check TERMUX_VERSION for Android Termux');
   assert.ok(setupSh.includes('pkg update && pkg install -y nodejs'), 'setup.sh must guide Termux users to install native nodejs');
+});
+
+test('v1.0.11 fixes: Anthropic leading user alignment, --target-dir asset sync, setup re-run preservation & proxy/arch/config hardening', async () => {
+  // 1. P1-5: Anthropic `/v1/messages` prepends `firstTurnPlaceholder` when chat starts with an `assistant` greeting
+  const packedGreeting = [
+    '[Chat messages since your last reply - for context]',
+    'Assistant: Welcome to Starlight Bookshop!',
+    '',
+    '[Current message - respond to this]',
+    'User: Good evening!',
+  ].join('\n');
+
+  const anthGreetingOut = purifyAnthropicPayload(
+    {
+      model: 'claude-sonnet-4-5',
+      system: 'You are a personal assistant running inside OpenClaw.\n## Conversation Context\nBookshop Lore',
+      messages: [{ role: 'user', content: packedGreeting }],
+    },
+    { firstTurnPlaceholder: '[开始]' }
+  );
+  assert.equal(anthGreetingOut.nextPayload.system, 'Bookshop Lore');
+  assert.deepEqual(anthGreetingOut.nextPayload.messages, [
+    { role: 'user', content: '[开始]' },
+    { role: 'assistant', content: 'Welcome to Starlight Bookshop!' },
+    { role: 'user', content: 'Good evening!' },
+  ]);
+
+  // Direct leading assistant message + mid-array system extraction merges adjacent same-role turns cleanly
+  const anthDirectGreeting = purifyAnthropicPayload({
+    model: 'claude-sonnet-4-5',
+    messages: [
+      { role: 'assistant', content: 'Greeting Part 1' },
+      { role: 'system', content: 'Mid Lore' },
+      { role: 'assistant', content: 'Greeting Part 2' },
+      { role: 'user', content: 'Hello!' },
+    ],
+  });
+  assert.equal(anthDirectGreeting.nextPayload.system, 'Mid Lore');
+  assert.deepEqual(anthDirectGreeting.nextPayload.messages, [
+    { role: 'user', content: '[Start]' },
+    { role: 'assistant', content: 'Greeting Part 1\n\nGreeting Part 2' },
+    { role: 'user', content: 'Hello!' },
+  ]);
+
+  // 2. P1-1: Proxy probe order prioritizes 10809 (v2rayN HTTP) over 10808 and excludes pure-SOCKS 1080
+  assert.deepEqual(DEFAULT_PROXY_PROBE_PORTS, [7890, 10809, 10808, 7897, 2080]);
+  assert.equal(DEFAULT_PROXY_PROBE_PORTS.includes(1080), false);
+
+  // 3. P1-4: Re-running setup remembers `"none"` direct connection, preserves custom plugin config & compares CalVer/SemVer
+  let probeCalled = 0;
+  const fakeProbe = async () => {
+    probeCalled++;
+    return 'http://127.0.0.1:7890';
+  };
+  // Fresh install (`existingCfg === null`) probes ports
+  assert.equal(await resolveInitialProxyChoice(null, fakeProbe), 'http://127.0.0.1:7890');
+  assert.equal(probeCalled, 1);
+  // Existing config with no `proxy` block (previous `"none"` choice) remembers `'none'` without probing!
+  assert.equal(await resolveInitialProxyChoice({ gateway: { port: 18789 } }, fakeProbe), 'none');
+  assert.equal(probeCalled, 1);
+  // Existing config with saved proxy returns normalized saved proxy without probing!
+  assert.equal(
+    await resolveInitialProxyChoice({ proxy: { enabled: true, proxyUrl: 'http://127.0.0.1:10809' } }, fakeProbe),
+    'http://127.0.0.1:10809'
+  );
+  assert.equal(probeCalled, 1);
+
+  // Custom `plugins.entries['st-ultra-pure'].config` edits survive `buildOpenClawConfig`
+  const rebuiltCfg = buildOpenClawConfig({
+    baseDir: REPO_ROOT,
+    port: 18789,
+    token: 'st-oc-keepcfg123',
+    proxyUrl: 'none',
+    existingPluginConfig: {
+      enabled: true,
+      interceptAllOpenAiRequests: false,
+      unfoldMultiTurnHistory: false,
+      firstTurnPlaceholder: '[开场]',
+      customSystemPrompt: 'Stay poetic.',
+      debugDumpLastPayload: true,
+      illegalUnknownKey: 'dropped-safely',
+    },
+  });
+  assert.deepEqual(rebuiltCfg.plugins.entries['st-ultra-pure'].config, {
+    enabled: true,
+    interceptAllOpenAiRequests: false,
+    unfoldMultiTurnHistory: false,
+    firstTurnPlaceholder: '[开场]',
+    customSystemPrompt: 'Stay poetic.',
+    debugDumpLastPayload: true,
+  });
+  assert.deepEqual(sanitizePluginUserConfig(null), {
+    enabled: true,
+    interceptAllOpenAiRequests: true,
+    unfoldMultiTurnHistory: true,
+    firstTurnPlaceholder: '[Start]',
+    customSystemPrompt: '',
+    debugDumpLastPayload: false,
+  });
+
+  // CalVer / SemVer comparison & interactive rollback prompt answers
+  assert.equal(compareOpenClawVersions('2026.12.5', '2026.12.1'), 1);
+  assert.equal(compareOpenClawVersions('2026.12.10', '2026.12.2'), 1);
+  assert.equal(compareOpenClawVersions('2026.12.1', '2026.12.1'), 0);
+  assert.equal(compareOpenClawVersions('2026.11.9', '2026.12.1'), -1);
+  assert.equal(compareOpenClawVersions('2026.12.1', '2026.12.1-beta.1'), 1);
+  assert.equal(shouldRollbackHigherVersion('y'), true);
+  assert.equal(shouldRollbackHigherVersion('YES'), true);
+  assert.equal(shouldRollbackHigherVersion(''), false);
+  assert.equal(shouldRollbackHigherVersion('n'), false);
+
+  // 4. P1-2: `--target-dir` external directory deployment automatically copies `plugins/st-ultra-pure` & `scripts/`
+  const sameDirSync = syncPortableAssetsToTargetDir(REPO_ROOT, REPO_ROOT);
+  assert.equal(sameDirSync.synced, false);
+
+  const extTarget = fs.mkdtempSync(path.join(os.tmpdir(), 'st-ext-target-'));
+  try {
+    const cliRes = spawnSync(
+      process.execPath,
+      [
+        path.join(REPO_ROOT, 'scripts', 'setup.mjs'),
+        '-y',
+        '--skip-install',
+        '--lang',
+        'en',
+        '--proxy',
+        'none',
+        '--port',
+        '18988',
+        '--target-dir',
+        extTarget,
+      ],
+      { cwd: os.tmpdir(), encoding: 'utf8', shell: false }
+    );
+    assert.equal(cliRes.status, 0, `External --target-dir setup failed: ${cliRes.stderr || cliRes.stdout}`);
+    assert.ok(
+      cliRes.stdout.includes('redact before sharing screenshots'),
+      'Setup completion banner must warn users to redact API Key before sharing screenshots'
+    );
+    for (const rel of PORTABLE_KIT_ASSET_RELPATHS) {
+      assert.equal(
+        fs.existsSync(path.join(extTarget, ...rel.split('/'))),
+        true,
+        `External --target-dir must contain synced asset: ${rel}`
+      );
+    }
+    const extCfg = loadLauncherConfig(path.join(extTarget, 'state', 'openclaw.json'));
+    assert.equal(extCfg.port, 18988);
+    assert.equal(extCfg.proxyUrl, '');
+  } finally {
+    fs.rmSync(extTarget, { recursive: true, force: true });
+  }
+
+  // 5. P2-1: `@google/genai` `origPayload.config` shape without prior `systemInstruction` writes `config.systemInstruction`
+  const hooks = new Map();
+  pluginEntry.register({
+    pluginConfig: { enabled: true, customSystemPrompt: 'Fallback Lore' },
+    on(name, fn) {
+      hooks.set(name, fn);
+    },
+  });
+  const gemCfgOnlyOut = hooks.get('before_model_request')(
+    {
+      runtime: 'embedded',
+      provider: 'google-vertex',
+      model: 'gemini-4-carbon',
+      payload: {
+        contents: [{ role: 'user', parts: [{ text: 'Hello' }] }],
+        config: { temperature: 0.8 },
+      },
+    },
+    { agentId: 'st-gemini-4-carbon-medium', sessionKey: 'agent:st-gemini-4-carbon-medium:openai:cfgonly' }
+  );
+  assert.equal('systemInstruction' in gemCfgOnlyOut.payload, false);
+  assert.deepEqual(gemCfgOnlyOut.payload.config, {
+    temperature: 0.8,
+    systemInstruction: { parts: [{ text: 'Fallback Lore' }] },
+  });
+
+  // 6. P2-2 & P2-4: `bootstrap.ps1` / `setup.sh` continue past `--` for `--proxy`, WOW64 ARM64 detection & screenshot redaction note
+  const bootPs1 = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'bootstrap.ps1'), 'utf8');
+  assert.ok(bootPs1.includes("if ($a -eq '--') { continue }"));
+  assert.ok(bootPs1.includes('PROCESSOR_ARCHITEW6432'));
+
+  const setupSh = fs.readFileSync(path.join(REPO_ROOT, 'setup.sh'), 'utf8');
+  assert.ok(setupSh.includes('--) continue ;;'));
+
+  const launcherSrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'launcher.mjs'), 'utf8');
+  assert.ok(launcherSrc.includes('redact before sharing screenshots'));
+  assert.ok(launcherSrc.includes('截屏求助请注意打码'));
 });

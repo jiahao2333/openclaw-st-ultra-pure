@@ -4,7 +4,7 @@
 
 **SillyTavern 向け OpenClaw（Google AI Ultra プラン対応）ゼロオーバーヘッド透過プロキシプラグイン＆ワンクリック構築キット**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.10-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.10)
+[![Version](https://img.shields.io/badge/Version-v1.0.11-ec6aa0.svg)](https://github.com/ziyuanlingo/openclaw-st-ultra-pure/releases/tag/v1.0.11)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-2026.12%2B-00b894.svg)](https://docs.openclaw.ai/providers/google-ai-ultra-plan)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](./plugins/st-ultra-pure/index.mjs)
@@ -48,7 +48,7 @@ Node.js が未インストール、または非対応バージョンでも心配
   chmod +x setup.sh && ./setup.sh
   ```
 
-ウィザードは **日本語 / English / 简体中文** に対応しており、ポータブル Node.js 取得時の公式 `SHASUMS256.txt` SHA-256 検証、ローカルプロキシ（不要な場合は `none` で直接接続）の自動検出、`./app` への検証済み固定バージョン `openclaw@2026.12.1` インストール（最新開発版を追う場合は `--latest`）、ランダムなローカル API キー（`st-oc-...`）を含む `./state/openclaw.json`（POSIX 権限 `0600` 保護・クラウド同期や公開リポジトリには含めないでください）および 4つの起動スクリプトの生成を自動で行います。
+ウィザードは **日本語 / English / 简体中文** に対応しており、ポータブル Node.js 取得時の公式 `SHASUMS256.txt` SHA-256 検証、ローカル HTTP プロキシ（Clash `7890`・v2rayN HTTP `10809` など、不要な場合は `none` で直接接続）の自動検出、`./app` への検証済み固定バージョン `openclaw@2026.12.1` インストール（最新開発版を追う場合は `--latest`）、ランダムなローカル API キー（`st-oc-...`）を含む `./state/openclaw.json`（POSIX 権限 `0600` 保護・クラウド同期や公開リポジトリには含めないでください）および 4つの起動スクリプトの生成を自動で行います。
 
 ### ステップ 2：Google AI Ultra アカウントでログイン
 
@@ -100,7 +100,7 @@ Google AI Ultra プランでは、OpenClaw 専用の**月次共有トークン�
 すでにグローバルの `openclaw` を運用している場合：
 
 1. 本リポジトリの `./plugins/st-ultra-pure` フォルダを任意の固定パスへコピーし、空フォルダ `workspace-empty` を作成します。
-2. [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) の設定を既存の `openclaw.json` にマージします（`/ABSOLUTE/PATH/TO/...` を実際の絶対パスに変更してください）。このテンプレートでは `tools.deny`・`contextInjection: "never"`・空の `workspace` がすべて **各 `st-*` エージェント単位にスコープ隔離**（`interceptAllOpenAiRequests: false`）されているため、既存の `main` アシスタントの内蔵ツールや `SOUL.md`・メモリ機能を一切損ないません！
+2. [`examples/openclaw.st-snippet.json`](./examples/openclaw.st-snippet.json) の設定を既存の `openclaw.json` にマージします（`/ABSOLUTE/PATH/TO/...` を実際の絶対パスに変更してください）。このテンプレートでは `tools.deny`（`tool_search` / `tool_describe` / `dispatch_action` の個別指定を含む）・`contextInjection: "never"`・空の `workspace` がすべて **各 `st-*` エージェント単位にスコープ隔離**（`interceptAllOpenAiRequests: false`）されているため、既存の `main` アシスタントの内蔵ツールや `SOUL.md`・メモリ機能を一切損ないません！（※補足：OpenClaw のスキーマ仕様上 `toolSearch` はトップレベルの `tools` 直下にのみ記述可能です。`main` アシスタントでも動的ツール検索を使用しない場合は、トップレベルに `"tools": { "toolSearch": false }` を併用すると二重の保護になります。）
 3. `openclaw config validate` で検証後、Gateway を再起動すれば適用完了です。
 
 ---
