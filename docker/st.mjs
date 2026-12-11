@@ -166,9 +166,19 @@ function proxyOf(cfg) {
   return cfg?.proxy?.enabled !== false && typeof cfg?.proxy?.proxyUrl === 'string' ? cfg.proxy.proxyUrl : '';
 }
 
+const DNS_FIX = path.join(BASE_DIR, 'docker', 'dns-fix.mjs');
+
+function nodeOptions() {
+  const base = (process.env.NODE_OPTIONS || '').trim();
+  // Drop `::` / `0.0.0.0` DNS answers from routers that fake AAAA records (see dns-fix.mjs). ST_DNS_FIX=false disables.
+  if (envBool('ST_DNS_FIX') === false || !fs.existsSync(DNS_FIX) || base.includes(DNS_FIX)) return base;
+  return `${base} --import=${DNS_FIX}`.trim();
+}
+
 function childEnv(cfg) {
   return {
     ...buildSanitizedProxyEnv(process.env, proxyOf(cfg)),
+    NODE_OPTIONS: nodeOptions(),
     OPENCLAW_HOME: STATE_DIR,
     OPENCLAW_STATE_DIR: STATE_DIR,
     OPENCLAW_CONFIG_PATH: CONFIG_PATH,

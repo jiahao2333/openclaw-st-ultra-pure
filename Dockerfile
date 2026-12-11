@@ -41,7 +41,7 @@ RUN set -eux; \
 # 2) Plugin + helper CLI (small layers, rebuilt quickly on changes)
 COPY scripts/launcher.mjs ./scripts/launcher.mjs
 COPY plugins/st-ultra-pure ./plugins/st-ultra-pure
-COPY docker/st.mjs ./docker/st.mjs
+COPY docker/st.mjs docker/dns-fix.mjs ./docker/
 RUN set -eux; \
     chmod 755 docker/st.mjs; \
     ln -sf /opt/st/docker/st.mjs /usr/local/bin/st; \

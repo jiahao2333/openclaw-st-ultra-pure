@@ -169,6 +169,18 @@ API Key 填错了。执行 `docker exec openclaw-st st key` 查看正确的 Key�
 </details>
 
 <details>
+<summary><b>登录时报 <code>The connection to the provider failed</code>，日志里有 <code>blocked URL fetch ... special-use IP address</code></b></summary>
+
+部分路由器（OpenWrt / OpenClash / AdGuard Home 等）在没有 IPv6 解析结果时，会返回 `::` 来代替，OpenClaw 的安全检查看到 `::` 就会拦下整个请求。镜像内置的 DNS 修正会自动过滤掉这类地址（`ST_DNS_FIX`，默认开启），请确认已拉取最新镜像。可以这样自检：
+
+```bash
+docker exec openclaw-st node -e "require('dns').lookup('oauth2.googleapis.com',{all:true},(e,a)=>console.log(e||a))"
+```
+
+如果解析出的是 `198.18.x.x`，说明代理开着 fake-IP 模式，请改用 `ST_PROXY` 显式填写代理端口。
+</details>
+
+<details>
 <summary><b><code>docker compose up</code> 报 8787 端口被占用</b></summary>
 
 在 `.env` 里设置 `ST_OAUTH_PORT=18787`（任意一个空闲端口），之后登录时使用粘贴地址的方式。
